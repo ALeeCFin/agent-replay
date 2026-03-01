@@ -1,0 +1,393 @@
+# Features
+
+## Order
+
+1. foundation (deps: none, packages: shared, server)
+2. scanner-importer (deps: foundation, packages: server, shared)
+3. conversation-ui (deps: scanner-importer, packages: client, shared)
+4. terminal-pane (deps: conversation-ui, packages: client, server)
+5. enhanced-batch-1 (deps: conversation-ui, packages: client, server, shared)
+6. enhanced-batch-2 (deps: scanner-importer, packages: client, server, shared)
+7. session-compare (deps: conversation-ui, packages: client, server)
+
+---
+
+## foundation
+
+- slug: foundation
+- packages: @claude-replay/shared, @claude-replay/server, @claude-replay/client
+- tasks:
+  - Create pnpm workspace root: package.json with "private: true", pnpm-workspace.yaml listing packages/*, tsconfig.base.json with strict mode and path aliases
+  - Create packages/shared/package.json (@claude-replay/shared), packages/server/package.json (@claude-replay/server), packages/client/package.json (@claude-replay/client) with correct inter-package dependencies
+  - Create packages/shared/tsconfig.json extending tsconfig.base.json
+  - Create packages/server/tsconfig.json extending tsconfig.base.json, adding node types
+  - Create packages/client/tsconfig.json extending tsconfig.base.json, adding dom types
+  - Create packages/shared/src/types/jsonl.ts: define JsonlRecord union type with discriminated union on "type" field for summary, user, assistant, progress, file-history-snapshot record types; define ContentBlock union type with discriminated union on "type" field for thinking, text, tool_use, tool_result block types; define MessageUsage type with input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens
+  - Create packages/shared/src/types/api.ts: define API request/response types for all endpoints: ProjectListResponse, SessionListResponse, SessionDetailResponse, MessageListResponse (paginated with limit/offset/total), TimelineResponse, ScanResponse, ImportRequest, ImportProgressEvent, SearchRequest, SearchResponse, BookmarkCreateRequest, BookmarkUpdateRequest, BookmarkResponse, SessionStatsResponse, PerMessageCostResponse, FileActivityResponse, ErrorListResponse, ExportRequest, CompareResponse
+  - Create packages/shared/src/utils/path-encoding.ts: encodeProjectPath(originalPath: string) => string that replaces path separators (both \ and /) with - and : with -, matching Claude's encoding scheme; decodeProjectPath(encodedPath: string) => string that reverses the encoding
+  - Create packages/shared/src/constants/pricing.ts: MODEL_PRICING record mapping model ID strings (e.g. "claude-sonnet-4-20250514", "claude-opus-4-20250514", "claude-haiku-3.5-20241022") to { input, output, cacheRead, cacheCreation } rates in $/1M tokens
+  - Create packages/shared/src/index.ts barrel export
+  - Create packages/server/src/db/schema.sql with full schema: projects, sessions, messages (with idx_messages_session, idx_messages_api_id), content_blocks (with idx_blocks_message, idx_blocks_tool_use_id), bookmarks (with idx_bookmarks_session), file_activity (with idx_file_activity_session, idx_file_activity_path), detected_errors (with idx_errors_session), messages_fts FTS5 virtual table; include PRAGMA journal_mode=WAL and PRAGMA foreign_keys=ON
+  - Create packages/server/src/db/connection.ts: DB singleton class that opens better-sqlite3 connection, executes schema.sql on first run, sets WAL mode and foreign_keys pragmas, exposes db instance; uses process.env.DB_PATH or defaults to ./data/claude-replay.db
+  - Create packages/server/src/index.ts: minimal Express entry point (placeholder, starts on port 3001)
+  - Install root devDependencies: typescript, vitest
+  - Install server dependencies: express, better-sqlite3, cors; devDependencies: @types/express, @types/better-sqlite3, tsx
+  - Install shared devDependencies: typescript
+  - Install client dependencies: react, react-dom; devDependencies: @types/react, @types/react-dom, vite, @vitejs/plugin-react, typescript
+  - Create vitest.config.ts at root or per-package
+  - Create packages/shared/src/utils/__tests__/path-encoding.test.ts
+  - Create packages/server/src/db/__tests__/connection.test.ts
+- accept:
+  - pnpm install succeeds from the workspace root with no errors
+  - tsc --noEmit passes for all three packages (shared, server, client)
+  - encodeProjectPath('C:\\Users\\ArnoldLee\\Repo\\Kohi') returns 'C--Users-ArnoldLee-Repo-Kohi'
+  - encodeProjectPath('/home/user/projects/my-app') returns '-home-user-projects-my-app'
+  - decodeProjectPath('C--Users-ArnoldLee-Repo-Kohi') returns a valid path string (C:/Users/ArnoldLee/Repo/Kohi or platform equivalent)
+  - decodeProjectPath(encodeProjectPath(path)) round-trips correctly for test paths
+  - MODEL_PRICING contains entries for at least claude-sonnet-4-20250514 and claude-haiku-3.5-20241022 with numeric input, output, cacheRead, cacheCreation fields
+  - DB connection creates the SQLite file at the configured path
+  - PRAGMA journal_mode query returns 'wal' on the opened database
+  - PRAGMA foreign_keys query returns 1 on the opened database
+  - All 7 tables exist after schema initialization: projects, sessions, messages, content_blocks, bookmarks, file_activity, detected_errors
+  - The messages_fts FTS5 virtual table exists and is queryable
+  - All indexes exist: idx_messages_session, idx_messages_api_id, idx_blocks_message, idx_blocks_tool_use_id, idx_bookmarks_session, idx_file_activity_session, idx_file_activity_path, idx_errors_session
+  - JsonlRecord type is a discriminated union that can be narrowed by checking record.type
+  - ContentBlock type is a discriminated union with members: thinking, text, tool_use, tool_result
+  - API types are importable from @claude-replay/shared in both server and client packages
+  - Express server starts on port 3001 without errors
+  - pnpm test passes for path-encoding and connection unit tests
+
+---
+
+## scanner-importer
+
+- slug: scanner-importer
+- packages: @claude-replay/server, @claude-replay/shared
+- tasks:
+  - Create packages/server/src/scanner/project-scanner.ts: scanProjects() function that reads ~/.claude/projects/ directory, lists subdirectories, decodes each encoded path using decodeProjectPath(), derives display_name (last path segment), counts .jsonl files per project, upserts into projects table, returns array of project records
+  - Create packages/server/src/scanner/session-discovery.ts: discoverSessions(projectId, encodedPath) function that reads sessions-index.json from the project directory, parses each entry (sessionId, fullPath, summary, firstPrompt, messageCount, created, modified, gitBranch), finds corresponding .jsonl file path, gets file size, upserts into sessions table with import_status='pending', returns array of session records
+  - Create packages/server/src/importer/jsonl-parser.ts: parseJsonlFile(filePath) async generator that reads a JSONL file line-by-line using readline/createReadStream, parses each JSON line, skips records with type='progress' or type='file-history-snapshot', yields typed JsonlRecord objects; handles malformed lines gracefully (logs warning, continues)
+  - Create packages/server/src/importer/session-importer.ts: importSession(sessionId) function that: (1) gets session from DB and resolves JSONL file path, (2) sets import_status='importing', (3) iterates parseJsonlFile() output, (4) groups consecutive assistant records by message.id into single messages rows with multiple content_blocks rows, (5) for user records, parses content for tool_result blocks and links via tool_use_id, (6) extracts content_text by concatenating text/thinking content for FTS, (7) batches inserts in transactions of 100 records, (8) extracts file_activity from tool_use blocks (parses tool_input_json for file_path, command params across Edit/Write/Read/Glob/Grep/Bash tools), (9) runs error detection on tool_result blocks (is_error flag, bash error patterns, retry detection), (10) populates messages_fts, (11) updates session import_status='complete' and message_count, (12) on error sets import_status='error' with import_error message
+  - Create packages/server/src/services/error-detector.ts: detectErrors(contentBlock, context) function that checks for: tool_result with is_error=1, bash output containing "Error:", "ENOENT", "Permission denied", "command not found", non-zero exit codes; detectRetryPatterns(blocks) that identifies same tool_name called 3+ times in a row on same file; returns DetectedError objects
+  - Create packages/server/src/routes/projects.ts: GET /api/projects route that queries projects table, returns JSON array with id, encoded_path, original_path, display_name, session_count, last_modified
+  - Create packages/server/src/routes/sessions.ts: GET /api/projects/:id/sessions route that queries sessions table filtered by project_id, supports ?sort=modified_at&order=desc&limit=50&offset=0, returns paginated session list; GET /api/sessions/:id route that returns single session detail with all fields
+  - Create packages/server/src/routes/messages.ts: GET /api/sessions/:id/messages route that queries messages + content_blocks joined, supports ?limit=50&offset=0, returns paginated response with messages array (each message includes its content_blocks array), total count for pagination
+  - Create packages/server/src/routes/scan.ts: POST /api/scan route that calls scanProjects() then discoverSessions() for each project, returns summary; POST /api/import route that accepts { sessionIds: string[] } or { all: true }, queues imports, returns acknowledgment; POST /api/import/session/:uuid route for single on-demand import; GET /api/import/progress route that returns SSE stream with import progress events (sessionId, status, current, total, message)
+  - Create packages/server/src/routes/search.ts: GET /api/search route that accepts ?q=term&projectId=&sessionId=&limit=20&offset=0, queries messages_fts with MATCH, joins back to messages/sessions/projects for context, returns search results with message snippets and session info
+  - Create packages/server/src/routes/timeline.ts: GET /api/sessions/:id/timeline route that returns lightweight array of { messageId, sequenceNum, type, timestamp, hasError } for timeline scrubber rendering
+  - Wire all routes into Express app in index.ts with /api prefix
+  - Create packages/server/src/scanner/__tests__/project-scanner.test.ts with mocked filesystem
+  - Create packages/server/src/importer/__tests__/jsonl-parser.test.ts with sample JSONL data
+  - Create packages/server/src/importer/__tests__/session-importer.test.ts with deduplication and batching tests
+  - Create packages/server/src/services/__tests__/error-detector.test.ts
+- accept:
+  - POST /api/scan reads ~/.claude/projects/ directory and inserts discovered projects into the projects table
+  - GET /api/projects returns a JSON array where each element has fields: id (number), encoded_path (string), original_path (string), display_name (string), session_count (number), last_modified (string)
+  - GET /api/projects/:id/sessions returns a paginated JSON response with sessions array and total count, each session having: id, session_uuid, summary, first_prompt, message_count, created_at, modified_at, import_status, file_size_bytes
+  - GET /api/projects/:id/sessions?sort=modified_at&order=desc returns sessions sorted by modified_at descending
+  - session-discovery reads and parses sessions-index.json correctly, populating session_uuid, summary, first_prompt, message_count, created_at, modified_at, git_branch, jsonl_path fields
+  - JSONL parser yields records for type=summary, type=user, type=assistant and skips type=progress and type=file-history-snapshot
+  - JSONL parser handles malformed JSON lines without crashing (logs warning, continues to next line)
+  - Session importer groups consecutive JSONL lines with same message.id into a single row in the messages table
+  - Session importer creates separate content_blocks rows for each content block across the grouped lines, with correct block_index ordering
+  - tool_result content_blocks have their tool_use_id field populated, matching the corresponding tool_use content_block's tool_use_id
+  - content_text field on messages rows contains concatenated text from text and thinking content blocks for FTS indexing
+  - Import batches inserts in transactions (DB transaction wraps groups of up to 100 record inserts)
+  - After successful import, session.import_status is 'complete' and session.message_count reflects actual imported count
+  - After failed import, session.import_status is 'error' and session.import_error contains error description
+  - file_activity table is populated during import with file_path, action (read/edit/write/bash_ref/glob/grep), session_id, message_id, tool_use_id extracted from tool_use blocks
+  - detected_errors table is populated during import with entries for tool_result blocks where is_error=1
+  - detected_errors table contains entries for bash tool results matching error patterns (Error:, ENOENT, Permission denied, command not found)
+  - error_detector identifies retry patterns: same tool_name called 3+ times consecutively on the same file
+  - GET /api/sessions/:id/messages?limit=50&offset=0 returns JSON with messages array (max 50 items), each message containing a content_blocks array, plus total field for pagination
+  - GET /api/sessions/:id/messages?limit=50&offset=50 returns the second page of messages
+  - GET /api/sessions/:id returns full session detail including import_status, file_size_bytes, summary, git_branch
+  - GET /api/sessions/:id/timeline returns array of { messageId, sequenceNum, type, timestamp, hasError } objects
+  - GET /api/search?q=searchterm returns results with matching message snippets, session info (session_uuid, summary), and project info (display_name)
+  - GET /api/search?q=searchterm&projectId=1 filters search results to the specified project
+  - POST /api/import with { sessionIds: [1, 2] } triggers import of the specified sessions
+  - POST /api/import/session/:uuid triggers import of a single session by UUID
+  - GET /api/import/progress returns an SSE stream (Content-Type: text/event-stream) with progress events containing sessionId, status, current, total
+  - All SQL queries in routes and services use parameterized queries (no string concatenation/interpolation in SQL)
+  - All routes follow the pattern: route handler -> service/query function -> DB layer (no direct db.prepare() calls in route files)
+  - pnpm test passes for project-scanner, jsonl-parser, session-importer, and error-detector unit tests
+
+---
+
+## conversation-ui
+
+- slug: conversation-ui
+- packages: @claude-replay/client, @claude-replay/shared
+- tasks:
+  - Set up Vite config (packages/client/vite.config.ts) with React plugin, proxy /api to localhost:3001, proxy /ws to localhost:3001
+  - Install and configure Tailwind CSS with postcss/autoprefixer, create tailwind.config.ts
+  - Install and initialize Shadcn/ui (components.json, install Button, ScrollArea, Tooltip, Dialog, DropdownMenu, Collapsible, Badge, Separator, Input, Popover, Sheet base components)
+  - Create packages/client/src/main.tsx with React 18 createRoot, QueryClientProvider
+  - Create packages/client/src/App.tsx with top-level routing/layout
+  - Create packages/client/src/api/hooks.ts: TanStack Query hooks - useProjects() calling GET /api/projects, useProjectSessions(projectId) calling GET /api/projects/:id/sessions, useSession(sessionId) calling GET /api/sessions/:id, useSessionMessages(sessionId, { limit, offset }) calling GET /api/sessions/:id/messages with keepPreviousData for pagination, useTimeline(sessionId) calling GET /api/sessions/:id/timeline, useSearch(query) calling GET /api/search
+  - Create packages/client/src/stores/layout-store.ts: Zustand store with visibleContentTypes: Set<ContentType> (all types ON by default), toggleContentType(type), setVisibleContentTypes(types), selectedSessionId, sidebarOpen boolean
+  - Create packages/client/src/stores/selection-store.ts: Zustand store with selectedText: string, selectedMessageIds: number[], highlightedContent: string, setSelectedText(), clearSelection()
+  - Create packages/client/src/components/layout/AppShell.tsx: top-level flex layout with sidebar + main content area
+  - Create packages/client/src/components/layout/PaneManager.tsx: Allotment-based split pane container, renders ConversationView in primary pane, placeholder for terminal pane
+  - Create packages/client/src/components/layout/Sidebar.tsx: collapsible sidebar with project list, expandable project nodes showing sessions underneath, session entries showing summary/date/branch, click to select session (updates layout-store.selectedSessionId), search/filter input at top
+  - Create packages/client/src/components/conversation/ConversationView.tsx: main conversation renderer using TanStack Virtual useVirtualizer with dynamic measureElement for varying row heights, fetches messages via useSessionMessages with infinite scroll (loads next page when scrolling near bottom), renders MessageBubble for each message, inserts TimeGapDivider between messages with >30s gap, filters content blocks based on visibleContentTypes from layout-store, re-measures virtual item sizes when filters change
+  - Create packages/client/src/components/conversation/MessageBubble.tsx: wrapper component that receives a message object and renders UserMessage or AssistantMessage based on message.type, applies data-message-id attribute for selection tracking
+  - Create packages/client/src/components/conversation/UserMessage.tsx: renders user message content with MarkdownRenderer, renders any tool_result content blocks (collapsible, showing tool output)
+  - Create packages/client/src/components/conversation/AssistantMessage.tsx: renders assistant message content blocks in order - ThinkingBlock for thinking type, MarkdownRenderer for text type, ToolUseBlock for tool_use type, CodeBlock for code fences within text; shows model name and token usage in footer (toggle via Tokens filter)
+  - Create packages/client/src/components/conversation/ThinkingBlock.tsx: collapsible block, collapsed by default, purple/muted border and background, monospace font, shows "Thinking..." label with ContentTag, expands to show full thinking text
+  - Create packages/client/src/components/conversation/ToolUseBlock.tsx: collapsible block showing tool name (e.g. "Bash", "Read", "Edit") and ContentTag, collapsed shows tool name + brief summary, expanded shows full tool_input_json formatted and tool_result content below, links tool_result to tool_use via tool_use_id
+  - Create packages/client/src/components/conversation/CodeBlock.tsx: syntax-highlighted code block using react-syntax-highlighter with Prism, auto-detects language from code fence or file extension, copy-to-clipboard button in top-right corner, shows language label
+  - Create packages/client/src/components/conversation/MarkdownRenderer.tsx: react-markdown with remark-gfm plugin, custom renderers: code blocks use CodeBlock component, links open in new tab, tables styled with Tailwind
+  - Create packages/client/src/components/conversation/ContentTypeFilter.tsx: horizontal toolbar above conversation view with toggle chips for each content type (Thinking, Tool Use, Tool Result, Text, User, Code, Tokens), each chip shows count, active chips are filled with their color, inactive chips are outlined/dimmed, clicking toggles the type in layout-store.visibleContentTypes
+  - Create packages/client/src/components/conversation/ContentTag.tsx: small colored badge rendered inline on each content block, shows type label (Thinking, Tool Use, etc.), color-coded per the spec (Thinking=purple, Tool Use=orange, Tool Result=gray, Text=green, User=blue, Code=amber, Tokens=dim), clicking a tag toggles that content type globally via layout-store
+  - Create packages/client/src/components/conversation/MessageTimeline.tsx: horizontal scrubber bar at top of conversation view, renders colored markers for each message (blue=user, green=assistant, orange=tool_use), supports click-to-jump (scrolls virtual list to clicked message), draggable thumb for scrubbing, shows bookmark markers (colored diamonds) and error markers (red) when available, wider gaps between markers where time gaps exist
+  - Create TimeGapDivider inline element in ConversationView: renders between messages when gap >30s, shows gap label ("45s pause" for 30s-2min, "5 min gap" for 2-10min, "23 min gap" for 10min-1hr, "2 hours later" for 1hr+), styled as thin horizontal rule with muted text
+  - Create packages/client/src/hooks/useContentFilters.ts: hook that reads visibleContentTypes from layout-store, provides isVisible(blockType) function, provides toggleType(blockType) function, provides filteredBlocks(blocks) function that filters content_blocks array based on visibility
+  - Install dependencies: @tanstack/react-query, @tanstack/react-virtual, zustand, allotment, react-markdown, remark-gfm, react-syntax-highlighter, @types/react-syntax-highlighter
+  - Create packages/client/src/components/conversation/__tests__/MessageBubble.test.tsx
+  - Create packages/client/src/components/conversation/__tests__/ThinkingBlock.test.tsx
+  - Create packages/client/src/components/conversation/__tests__/ToolUseBlock.test.tsx
+  - Create packages/client/src/components/conversation/__tests__/ContentTypeFilter.test.tsx
+  - Create packages/client/src/hooks/__tests__/useContentFilters.test.ts
+- accept:
+  - Vite dev server starts on port 5173 and proxies /api requests to port 3001
+  - AppShell renders with a sidebar on the left and main content area on the right
+  - Sidebar.tsx calls useProjects() and renders a list of projects fetched from GET /api/projects
+  - Clicking a project in the sidebar expands it to show sessions fetched from GET /api/projects/:id/sessions
+  - Clicking a session in the sidebar sets layout-store.selectedSessionId and loads messages in ConversationView
+  - ConversationView uses TanStack Virtual useVirtualizer with measureElement for dynamic row heights
+  - ConversationView fetches messages from GET /api/sessions/:id/messages?limit=50&offset=0 on initial load
+  - Scrolling near the bottom of ConversationView triggers fetching the next page (offset=50, offset=100, etc.)
+  - MessageBubble renders UserMessage component when message.type is 'user'
+  - MessageBubble renders AssistantMessage component when message.type is 'assistant'
+  - Each rendered message DOM element has a data-message-id attribute set to the message id
+  - ThinkingBlock renders collapsed by default showing "Thinking..." label
+  - ThinkingBlock has purple/muted styling with monospace font
+  - Clicking ThinkingBlock expands it to show the full thinking text
+  - ToolUseBlock renders collapsed by default showing the tool name (e.g. "Bash", "Read")
+  - Expanding ToolUseBlock shows formatted tool input and tool result content
+  - CodeBlock renders syntax-highlighted code using react-syntax-highlighter/Prism
+  - CodeBlock has a copy button that copies code content to clipboard
+  - MarkdownRenderer renders markdown with remark-gfm (tables, strikethrough, autolinks)
+  - MarkdownRenderer renders code fences using CodeBlock component
+  - ContentTypeFilter toolbar renders toggle chips for all 7 content types
+  - Clicking a chip in ContentTypeFilter toggles the content type in layout-store.visibleContentTypes
+  - Active filter chips are filled with their designated color; inactive chips are outlined/dimmed
+  - When a content type is toggled OFF, content blocks of that type are hidden from the conversation view
+  - When content blocks are hidden/shown, TanStack Virtual re-measures row heights (no visual glitches)
+  - ContentTag badges render on each content block with correct color (Thinking=purple, Tool Use=orange, Tool Result=gray, Text=green, User=blue, Code=amber)
+  - Clicking a ContentTag toggles that content type globally (same as clicking the filter toolbar chip)
+  - MessageTimeline renders a horizontal bar with colored markers: blue for user messages, green for assistant messages, orange for tool_use
+  - Clicking a marker on MessageTimeline scrolls the virtual list to that message
+  - TimeGapDivider appears between messages with >30s time gap
+  - TimeGapDivider shows "45s pause" style label for gaps 30s-2min
+  - TimeGapDivider shows "5 min gap" style label for gaps 2-10min
+  - TimeGapDivider shows "23 min gap" style label for gaps 10min-1hr
+  - TimeGapDivider shows "2 hours later" style label for gaps >1hr
+  - Zustand layout-store persists visibleContentTypes and selectedSessionId during the session
+  - PaneManager uses Allotment to render resizable split panes
+  - pnpm test passes for MessageBubble, ThinkingBlock, ToolUseBlock, ContentTypeFilter, and useContentFilters tests
+
+---
+
+## terminal-pane
+
+- slug: terminal-pane
+- packages: @claude-replay/client, @claude-replay/server
+- tasks:
+  - Install server dependencies: node-pty, ws; devDependencies: @types/ws
+  - Install client dependencies: @xterm/xterm, @xterm/addon-fit, @xterm/addon-web-links
+  - Create packages/server/src/services/terminal-manager.ts: TerminalManager class that spawns node-pty processes restricted to the claude CLI binary, manages active terminal sessions by ID, handles resize events, provides write/kill/resize methods, validates that only the claude binary is spawned (security), sets working directory to the project's original_path
+  - Create packages/server/src/websocket/terminal-ws.ts: WebSocket server (ws library) mounted on the Express HTTP server, handles connection upgrade, authenticates terminal session ID, bridges data between WebSocket messages and node-pty stdin/stdout, handles resize messages, cleans up pty on WebSocket close
+  - Wire WebSocket server into packages/server/src/index.ts on the /ws path
+  - Create packages/client/src/components/terminal/TerminalPane.tsx: xterm.js Terminal instance with FitAddon and WebLinksAddon, connects to ws://localhost:3001/ws via WebSocket, sends keystrokes to server, receives output and writes to terminal, handles resize via FitAddon, styled with dark theme, renders HighlightPreview banner above the terminal
+  - Create packages/client/src/components/terminal/HighlightPreview.tsx: banner component that reads highlightedContent from selection-store, shows the selected text in a styled preview box with a "Clear" button, visible only when highlightedContent is non-empty
+  - Create packages/client/src/hooks/useTextSelection.ts: hook that listens to browser Selection API (mouseup/selectionchange events), identifies selected text within the conversation pane using data-message-id attributes, stores selected text and message IDs into selection-store
+  - Extend packages/client/src/hooks/useKeyboardShortcuts.ts (or create it): handle Ctrl+Shift+A keybinding - captures current selection-store.selectedText, formats it as a conversation excerpt, writes formatted prompt into the terminal via WebSocket, updates selection-store.highlightedContent
+  - Update PaneManager.tsx to include TerminalPane as the second pane in the Allotment split
+- accept:
+  - WebSocket server starts on /ws path alongside the Express HTTP server on port 3001
+  - TerminalManager only allows spawning the claude CLI binary (rejects other commands)
+  - TerminalManager sets the pty working directory to the project's original_path
+  - Connecting a WebSocket to ws://localhost:3001/ws creates a new pty session
+  - TerminalPane renders an xterm.js terminal in the second pane of the Allotment split
+  - Typing in TerminalPane sends keystrokes via WebSocket to the server, which writes to pty stdin
+  - pty stdout output is sent back via WebSocket and rendered in the xterm.js terminal
+  - Terminal resizes correctly when the Allotment pane is resized (FitAddon recalculates cols/rows)
+  - useTextSelection tracks text selected by the user within conversation pane elements that have data-message-id attributes
+  - Pressing Ctrl+Shift+A when text is selected in the conversation pane captures the text into selection-store.highlightedContent
+  - HighlightPreview banner appears above the terminal showing the captured text after Ctrl+Shift+A
+  - HighlightPreview "Clear" button clears the selection-store.highlightedContent and hides the banner
+  - Ctrl+Shift+A writes a formatted prompt (including the highlighted excerpt) into the terminal stdin via WebSocket
+  - Closing the WebSocket connection cleans up the pty process on the server
+  - Terminal pane shows a dark-themed terminal that supports ANSI colors and cursor movement
+  - pnpm test passes for any terminal-related unit tests
+
+---
+
+## enhanced-batch-1
+
+- slug: enhanced-batch-1
+- packages: @claude-replay/client, @claude-replay/server, @claude-replay/shared
+- tasks:
+  - Install client dependency: react-diff-viewer-continued
+  - Create packages/client/src/components/diff/InlineDiffView.tsx: renders side-by-side or unified diff using react-diff-viewer-continued; for Edit tool_use blocks, parses tool_input_json to extract old_string and new_string; for Write tool_use blocks, shows all content as new (green); detects language from file_path extension; has toggle between side-by-side and unified view modes; copy button on each side
+  - Integrate InlineDiffView into ToolUseBlock.tsx: when tool_name is "Edit" or "Write", render InlineDiffView inside the expanded tool block instead of raw JSON
+  - Create packages/server/src/routes/bookmarks.ts: GET /api/sessions/:id/bookmarks returns bookmarks for a session sorted by message sequence_num; POST /api/bookmarks creates a bookmark { sessionId, messageId, messageIdEnd?, note?, color? }; PATCH /api/bookmarks/:id updates note and/or color; DELETE /api/bookmarks/:id removes bookmark
+  - Add BookmarkCreateRequest, BookmarkUpdateRequest, BookmarkResponse types to packages/shared/src/types/api.ts if not already present
+  - Create packages/client/src/components/bookmarks/BookmarkButton.tsx: pin/bookmark icon that appears on hover on the right side of each message, filled if message is bookmarked, click opens AnnotationPopover
+  - Create packages/client/src/components/bookmarks/AnnotationPopover.tsx: popover form with note text input and color selector (yellow, red, green, blue), save button calls POST /api/bookmarks or PATCH /api/bookmarks/:id, delete button calls DELETE /api/bookmarks/:id
+  - Create packages/client/src/components/bookmarks/BookmarksList.tsx: sidebar panel listing all bookmarks for the current session, each entry shows note preview, color indicator, and message snippet, clicking a bookmark scrolls the virtual list to that message
+  - Integrate BookmarkButton into MessageBubble.tsx
+  - Add bookmark diamond markers to MessageTimeline.tsx: colored diamond shapes at bookmark positions, colored according to bookmark.color
+  - Create packages/client/src/hooks/useConversationSearch.ts: hook providing searchTerm, setSearchTerm, matches (array of { messageId, blockIndex, startOffset, endOffset }), currentMatchIndex, nextMatch(), prevMatch(), totalMatches, isSearchOpen, openSearch(), closeSearch(); searches across all loaded messages' content_text client-side with 150ms debounce
+  - Create packages/client/src/components/search/ConversationSearch.tsx: floating search bar at top of conversation pane (triggered by Ctrl+F), shows input field, match counter ("3 of 17 matches"), up/down arrows to navigate between matches, Escape closes and clears highlights
+  - Create packages/client/src/components/search/SearchHighlight.tsx: component or utility that wraps matched text segments in yellow-highlighted spans; used inside MarkdownRenderer, ThinkingBlock, ToolUseBlock text rendering; auto-expands collapsed blocks if they contain a match
+  - Extend packages/client/src/hooks/useKeyboardShortcuts.ts with full keyboard navigation: j/k (next/previous message), u (next user message), a (next assistant message), e (next error), b (next bookmark), / (open search), Space (expand/collapse current message tool blocks), Shift+Space (expand/collapse all tool blocks), [ / ] (previous/next session in project), Ctrl+B (toggle bookmark on current message), Ctrl+Shift+F (open global search), ? (show shortcuts overlay), Esc (close overlays)
+  - Add focused message tracking to selection-store or layout-store: focusedMessageIndex state updated by j/k navigation, focused message gets a subtle left-border highlight
+  - Create keyboard shortcuts overlay modal: triggered by ?, lists all shortcuts in a table, dismiss with Esc or clicking outside
+  - Create packages/client/src/components/bookmarks/__tests__/BookmarkButton.test.tsx
+  - Create packages/client/src/hooks/__tests__/useConversationSearch.test.ts
+  - Create packages/client/src/components/search/__tests__/ConversationSearch.test.tsx
+- accept:
+  - InlineDiffView renders a side-by-side diff for Edit tool_use blocks where old_string and new_string are extracted from tool_input_json
+  - InlineDiffView renders all-green (new content) view for Write tool_use blocks
+  - InlineDiffView detects language from the file_path extension in tool_input_json for syntax highlighting
+  - InlineDiffView has a toggle to switch between side-by-side and unified diff modes
+  - ToolUseBlock shows InlineDiffView (not raw JSON) when expanded for Edit or Write tools
+  - GET /api/sessions/:id/bookmarks returns JSON array of bookmarks with id, session_id, message_id, note, color, created_at fields
+  - POST /api/bookmarks with { sessionId, messageId, note, color } creates a bookmark and returns the created record
+  - PATCH /api/bookmarks/:id with { note, color } updates the bookmark
+  - DELETE /api/bookmarks/:id removes the bookmark and returns 204
+  - BookmarkButton appears on hover on each message in the conversation view
+  - BookmarkButton shows filled icon for already-bookmarked messages
+  - Clicking BookmarkButton opens AnnotationPopover with note input and color selector
+  - Saving a bookmark via AnnotationPopover calls the POST /api/bookmarks endpoint
+  - BookmarksList panel shows all bookmarks for the current session sorted by message position
+  - Clicking a bookmark in BookmarksList scrolls the virtual list to the bookmarked message
+  - Bookmark markers appear as colored diamonds on the MessageTimeline scrubber at the correct positions
+  - Ctrl+F (or Cmd+F) opens ConversationSearch floating bar at top of conversation pane
+  - Typing in the search bar highlights matching text with yellow background across all visible messages
+  - Match counter shows "N of M matches" format
+  - Pressing Enter or down arrow in search bar navigates to the next match, scrolling the virtual list
+  - Pressing Shift+Enter or up arrow navigates to the previous match
+  - If a match is inside a collapsed ThinkingBlock or ToolUseBlock, the block auto-expands when navigating to that match
+  - Search is debounced at 150ms
+  - Pressing Escape closes the search bar and clears all highlights
+  - j key moves focus to the next message, k key moves to the previous message
+  - u key jumps to the next user message, a key jumps to the next assistant message
+  - e key jumps to the next message with an error
+  - b key jumps to the next bookmarked message
+  - / key opens the conversation search bar
+  - Space key expands/collapses tool blocks on the currently focused message
+  - Shift+Space expands/collapses all tool blocks in the conversation
+  - [ and ] keys navigate to previous/next session in the same project
+  - Ctrl+B toggles a bookmark on the currently focused message
+  - ? key opens a shortcuts overlay modal listing all keyboard shortcuts
+  - Esc closes any open overlay, search bar, or dialog
+  - Focused message has a visible left-border highlight indicator
+  - Keyboard shortcuts are only active when focus is in the conversation pane (not when terminal pane is focused)
+  - pnpm test passes for BookmarkButton, useConversationSearch, and ConversationSearch tests
+
+---
+
+## enhanced-batch-2
+
+- slug: enhanced-batch-2
+- packages: @claude-replay/client, @claude-replay/server, @claude-replay/shared
+- tasks:
+  - Create packages/server/src/services/cost-calculator.ts: calculateSessionStats(sessionId) function that queries messages table for the session, sums input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, computes USD cost using MODEL_PRICING from shared/constants, computes cache hit rate percentage, groups by model for model breakdown; calculatePerMessageCost(sessionId) function that returns array of { messageId, sequenceNum, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, cost, model } for sparkline chart
+  - Create packages/server/src/routes/stats.ts: GET /api/sessions/:id/stats returns aggregate stats (totalInputTokens, totalOutputTokens, totalCacheReadTokens, totalCacheCreationTokens, totalCost, cacheHitRate, modelBreakdown array, mostExpensiveMessageId); GET /api/sessions/:id/stats/per-message returns array of per-message cost data
+  - Create packages/client/src/components/stats/SessionStats.tsx: collapsible stats bar at top of conversation view showing total input/output tokens, estimated USD cost, cache hit rate %, toggle with Ctrl+D
+  - Create packages/client/src/components/stats/CostDashboard.tsx: expanded stats panel with model breakdown (pie/donut chart or table), cache read vs creation tokens visualization, highlights most expensive message with a badge
+  - Create packages/client/src/components/stats/CostSparkline.tsx: mini line chart showing cost-per-turn along the conversation timeline, renders as SVG or canvas, spikes visible at a glance, click a point to jump to that message
+  - Create packages/server/src/routes/errors.ts: GET /api/sessions/:id/errors returns all detected_errors for the session joined with message info, sorted by sequence_num
+  - Create packages/client/src/components/errors/ErrorSummary.tsx: collapsible banner below filter toolbar showing "N errors detected", expands to show list of errors with error type icon, short summary, tool name, click to jump to error message
+  - Create packages/client/src/components/errors/ErrorTimeline.tsx: adds red markers to the MessageTimeline at positions where errors were detected
+  - Add "Errors" filter chip to ContentTypeFilter: when activated, shows only messages containing errors (hiding everything else for a "what went wrong" view)
+  - Add error styling to MessageBubble: messages with detected errors get a subtle red left-border
+  - Create packages/client/src/hooks/useErrorDetection.ts: hook that fetches GET /api/sessions/:id/errors and provides errorMessages set, hasError(messageId) function, errorCount, errorList
+  - Create packages/server/src/routes/files.ts: GET /api/sessions/:id/files returns file_activity data grouped by file_path with action counts, frequency, and sequence positions
+  - Create packages/client/src/components/files/FileActivitySidebar.tsx: collapsible right-side panel toggled with Ctrl+E, shows every file touched during the session grouped by action type (Read=eye icon, Edited=pencil icon, Created=plus icon, Referenced=terminal icon), frequency badge showing touch count, click a file to jump to first message where it was referenced, hover shows tooltip with all actions in order
+  - Create packages/client/src/components/files/FileHeatmap.tsx: mini inline heatmap bar per file showing colored segments indicating when in the conversation each file was accessed relative to total message count
+  - Create packages/server/src/services/export-service.ts: generateExport(sessionId, format, filters, options) function that queries messages and content_blocks, applies content type filters (exclude filtered-out types), generates output in requested format; Markdown export with > blockquotes for user, code fences preserved; HTML export as styled single-file HTML with embedded CSS; PDF export generated server-side (puppeteer or similar from HTML)
+  - Create packages/server/src/routes/export.ts: GET /api/sessions/:id/export?format=md|html|pdf&filters=thinking,tool_use&includeMetadata=true returns the exported file with appropriate Content-Type and Content-Disposition headers
+  - Create packages/client/src/components/export/ExportDialog.tsx: modal dialog with format selector (Markdown/HTML/PDF), scope options (full session, selected range, bookmarked only), filter state display (shows which content types will be included based on current filter state), include metadata toggle, export button that triggers download from GET /api/sessions/:id/export
+  - Add Ctrl+Shift+C shortcut to useKeyboardShortcuts: copies selected messages as markdown to clipboard without opening dialog
+  - Create packages/client/src/components/stats/__tests__/CostDashboard.test.tsx
+  - Create packages/client/src/components/errors/__tests__/ErrorSummary.test.tsx
+  - Create packages/server/src/services/__tests__/cost-calculator.test.ts
+  - Create packages/server/src/services/__tests__/export-service.test.ts
+- accept:
+  - GET /api/sessions/:id/stats returns JSON with totalInputTokens, totalOutputTokens, totalCacheReadTokens, totalCacheCreationTokens (all numbers), totalCost (number, USD), cacheHitRate (number, percentage), modelBreakdown (array of { model, messageCount, totalTokens, cost }), mostExpensiveMessageId (number)
+  - cost-calculator computes USD cost using MODEL_PRICING rates from @claude-replay/shared for the correct model of each message
+  - GET /api/sessions/:id/stats/per-message returns JSON array where each element has messageId, sequenceNum, inputTokens, outputTokens, cost, model fields
+  - SessionStats bar renders at top of conversation view showing total tokens and USD cost
+  - Ctrl+D toggles the SessionStats/CostDashboard visibility
+  - CostSparkline renders a mini line chart with one data point per message showing cost
+  - Clicking a data point in CostSparkline scrolls the conversation to that message
+  - CostDashboard shows model breakdown and highlights the most expensive message
+  - GET /api/sessions/:id/errors returns JSON array of errors with id, session_id, message_id, block_id, error_type, summary, sequence_num fields
+  - ErrorSummary banner renders below the filter toolbar showing error count (e.g. "5 errors detected")
+  - Expanding ErrorSummary shows a list of errors with type icon, summary text, and tool name
+  - Clicking an error in ErrorSummary scrolls the conversation to that error's message
+  - Red markers appear on MessageTimeline at positions corresponding to detected errors
+  - Messages with errors have a subtle red left-border in the conversation view
+  - "Errors" filter chip in ContentTypeFilter, when activated, hides all messages except those containing errors
+  - useErrorDetection hook provides hasError(messageId) returning boolean and errorCount returning number
+  - GET /api/sessions/:id/files returns JSON array of file entries with file_path, actions (array of { action, count }), totalTouches, firstMessageId fields
+  - FileActivitySidebar renders as a collapsible right-side panel
+  - Ctrl+E toggles FileActivitySidebar visibility
+  - FileActivitySidebar groups files by action type with appropriate icons (eye for Read, pencil for Edited, plus for Created, terminal for Referenced)
+  - Each file in FileActivitySidebar shows a frequency badge (e.g. "x7")
+  - Clicking a file in FileActivitySidebar scrolls the conversation to the first message referencing that file
+  - FileHeatmap renders a mini colored bar per file showing relative access positions
+  - GET /api/sessions/:id/export?format=md returns a Markdown file with Content-Type: text/markdown and Content-Disposition: attachment header
+  - Markdown export uses > blockquotes for user messages and preserves code fences
+  - GET /api/sessions/:id/export?format=html returns a self-contained HTML file with embedded CSS
+  - GET /api/sessions/:id/export?format=md&filters=thinking,tool_use excludes thinking and tool_use blocks from the export
+  - ExportDialog renders format selector, scope options, filter state display, and export button
+  - Clicking export in ExportDialog triggers a file download
+  - Ctrl+Shift+C copies selected messages as markdown to clipboard
+  - pnpm test passes for CostDashboard, ErrorSummary, cost-calculator, and export-service tests
+
+---
+
+## session-compare
+
+- slug: session-compare
+- packages: @claude-replay/client, @claude-replay/server
+- tasks:
+  - Create packages/server/src/routes/compare.ts: GET /api/compare?sessionA=:id&sessionB=:id returns metadata comparison: { sessionA: { id, summary, messageCount, totalTokens, totalCost, duration, model, gitBranch }, sessionB: { ...same } }
+  - Create packages/client/src/components/compare/SessionCompare.tsx: top-level comparison view activated from sidebar (right-click > "Compare with..." or toolbar "Compare" button), renders two ConversationView instances side by side in an Allotment split, each with independent filter toolbars, stats bar at top comparing both sessions' stats side by side, session picker dropdown for selecting the second session
+  - Create packages/client/src/components/compare/SyncedScrollView.tsx: wrapper around the two ConversationView instances that optionally syncs scroll position by percentage, toggle button to enable/disable synced scrolling, when enabled scrolling one side scrolls the other proportionally
+  - Add compare route/state to layout-store: compareMode boolean, compareSessionIds: [number, number]
+  - Add "Compare with..." context menu item to Sidebar session entries
+  - Update PaneManager to render SessionCompare view when layout-store.compareMode is true
+  - Extend PaneManager with "+" button to add additional panes (extra terminals or conversation views), support horizontal and vertical splits via Allotment direction prop
+  - Add on-demand import: when user clicks an unimported session (import_status='pending'), trigger POST /api/import/session/:uuid, show loading spinner, auto-load messages when import completes
+  - Add error boundary components and loading states: skeleton loaders for message list while fetching, error banners with retry buttons for failed API calls, empty states for projects/sessions with no data
+  - Performance validation: test with the 101 MB reference session (C--Users-ArnoldLee-Repo-dms/ddec32f1-*), verify virtual scroll remains smooth (no jank), verify initial page load (first 50 messages) completes within 2 seconds, verify memory usage stays under 500MB during large session browsing
+  - Create packages/client/src/components/compare/__tests__/SessionCompare.test.tsx
+  - Create packages/client/src/components/compare/__tests__/SyncedScrollView.test.tsx
+- accept:
+  - GET /api/compare?sessionA=1&sessionB=2 returns JSON with sessionA and sessionB objects each containing id, summary, messageCount, totalTokens, totalCost, duration, gitBranch
+  - Right-clicking a session in the Sidebar shows a context menu with "Compare with..." option
+  - Selecting "Compare with..." opens a session picker to choose the second session
+  - SessionCompare renders two ConversationView instances side by side using Allotment
+  - Each side of the comparison has its own independent ContentTypeFilter toolbar
+  - Stats comparison bar at top shows both sessions' token counts, costs, and message counts side by side
+  - SyncedScrollView toggle button enables/disables synced scrolling between the two panes
+  - When synced scrolling is enabled, scrolling one ConversationView scrolls the other proportionally by percentage
+  - When synced scrolling is disabled, each side scrolls independently
+  - PaneManager "+" button adds a new pane (terminal or conversation view)
+  - Allotment supports both horizontal and vertical split directions
+  - Clicking an unimported session (import_status='pending') in the Sidebar triggers POST /api/import/session/:uuid
+  - A loading spinner shows while the on-demand import is in progress
+  - Messages auto-load in ConversationView once on-demand import completes
+  - Skeleton loaders appear in the message list while messages are being fetched
+  - Error banners with retry buttons appear when API calls fail
+  - Empty state renders when a project has no sessions or a session has no messages
+  - Opening the 101 MB reference session loads the first 50 messages within 2 seconds
+  - Virtual scroll remains smooth (60fps, no frame drops) when scrolling through the 101 MB session
+  - pnpm test passes for SessionCompare and SyncedScrollView tests
