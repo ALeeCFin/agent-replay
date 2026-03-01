@@ -68,7 +68,7 @@ function upsertProjectDir(
   const lastModified = getDirLastModified(fullDirPath);
   const jsonlCount = countJsonlFiles(fullDirPath);
 
-  upsert.run(encodedPath, originalPath, displayName, lastModified, jsonlCount);
+  upsert.run([encodedPath, originalPath, displayName, lastModified, jsonlCount]);
 }
 
 /** Runs upserts for all project directories in a single transaction. */

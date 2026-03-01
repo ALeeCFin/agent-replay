@@ -139,7 +139,7 @@ function upsertSessionEntry(
   const createdAt = entry.created ?? now;
   const modifiedAt = entry.modified ?? now;
 
-  upsert.run(
+  upsert.run([
     projectId,
     entry.sessionId,
     jsonlPath,
@@ -149,8 +149,8 @@ function upsertSessionEntry(
     entry.gitBranch ?? null,
     createdAt,
     modifiedAt,
-    fileSizeBytes
-  );
+    fileSizeBytes,
+  ]);
 }
 
 /** Runs all session upserts within a single transaction. */
