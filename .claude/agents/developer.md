@@ -4,7 +4,7 @@ description: >
   Senior TypeScript/React developer for Claude Replay Tool.
   Implements ONE feature at a time across the pnpm monorepo.
   Writes production code and tests.
-model: sonnet
+model: opus
 tools: Read, Write, Edit, Bash, Glob, Grep
 context: fork
 ---
