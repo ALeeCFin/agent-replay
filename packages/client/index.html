@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Claude Replay</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* Design system CSS variables */
+      :root {
+        --bg-primary:     #0c0e12;
+        --bg-secondary:   #12151a;
+        --bg-surface:     #181b22;
+        --bg-elevated:    #1e222b;
+        --text-primary:   #d4d7de;
+        --text-secondary: #8b8f9a;
+        --text-muted:     #505461;
+        --accent-primary: #5b9bf7;
+        --accent-secondary:#3d6bb5;
+        --border-default: #282d38;
+        --border-subtle:  #1c2029;
+
+        --color-user:         #4a90d9;
+        --color-assistant:    #3fbc73;
+        --color-thinking:     #7c6fad;
+        --color-tool:         #d49240;
+        --color-tool-result:  #6b7280;
+        --color-error:        #d94452;
+        --color-success:      #3fbc73;
+        --color-warning:      #d4a240;
+        --color-bookmark-yellow: #d4a240;
+        --color-bookmark-red:    #d94452;
+        --color-bookmark-green:  #3fbc73;
+        --color-bookmark-blue:   #4a90d9;
+
+        --color-code-bg:      #0f1116;
+        --color-selection:    #2a4a7a;
+        --color-search-match: #6b5b00;
+        --color-search-active:#8b7b00;
+        --color-focus-ring:   #5b9bf740;
+        --color-diff-added-bg:    #1a2e1a;
+        --color-diff-removed-bg:  #2e1a1a;
+        --color-diff-added-gutter:  #2a4a2a;
+        --color-diff-removed-gutter:#4a2a2a;
+
+        --font-display: 'Space Grotesk', sans-serif;
+        --font-body:    'IBM Plex Sans', sans-serif;
+        --font-mono:    'JetBrains Mono', monospace;
+
+        --text-xs:   0.6875rem;
+        --text-sm:   0.8125rem;
+        --text-base: 0.875rem;
+        --text-lg:   1rem;
+        --text-xl:   1.25rem;
+        --text-2xl:  1.5rem;
+
+        --space-1:   4px;
+        --space-2:   8px;
+        --space-3:  12px;
+        --space-4:  16px;
+        --space-5:  20px;
+        --space-6:  24px;
+        --space-8:  32px;
+        --space-10: 40px;
+        --space-12: 48px;
+
+        --sidebar-width:     280px;
+        --sidebar-min-width: 200px;
+        --sidebar-max-width: 400px;
+        --card-border-radius: 2px;
+        --modal-border-radius: 4px;
+        --toolbar-height:    36px;
+        --timeline-height:   36px;
+
+        --duration-fast:   80ms;
+        --duration-medium: 150ms;
+        --duration-slow:   300ms;
+        --ease-default: cubic-bezier(0.2, 0, 0.38, 1);
+        --ease-enter:   cubic-bezier(0, 0, 0.2, 1);
+        --ease-exit:    cubic-bezier(0.4, 0, 1, 1);
+
+        --shadow-1: 0 1px 3px rgba(0, 0, 0, 0.3);
+        --shadow-2: 0 4px 12px rgba(0, 0, 0, 0.4);
+        --shadow-3: 0 16px 48px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0,0,0,0.2);
+
+        --syntax-keyword:     #c678dd;
+        --syntax-string:      #98c379;
+        --syntax-number:      #d19a66;
+        --syntax-comment:     #505461;
+        --syntax-function:    #61afef;
+        --syntax-variable:    #e06c75;
+        --syntax-type:        #e5c07b;
+        --syntax-operator:    #8b8f9a;
+        --syntax-punctuation: #636a7a;
+        --syntax-property:    #d4d7de;
+        --syntax-regex:       #56b6c2;
+        --syntax-tag:         #e06c75;
+        --syntax-attr:        #d19a66;
+      }
+
+      *, *::before, *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html, body {
+        height: 100%;
+        background: var(--bg-primary);
+        color: var(--text-primary);
+        font-family: var(--font-body);
+        font-size: var(--text-base);
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+
+      #root {
+        height: 100%;
+      }
+
+      /* Custom scrollbars */
+      ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      ::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: var(--border-default);
+        border-radius: 3px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: var(--text-muted);
+      }
+
+      /* Text selection */
+      ::selection {
+        background: var(--color-selection);
+        color: var(--text-primary);
+      }
+
+      /* Focus indicators */
+      :focus-visible {
+        outline: 2px solid var(--accent-primary);
+        outline-offset: 1px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
