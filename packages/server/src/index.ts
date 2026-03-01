@@ -1,4 +1,5 @@
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
+import { createServer } from "node:http";
 import cors from "cors";
 import { getDb } from "./db/connection.js";
 import { projectsRouter } from "./routes/projects.js";
@@ -13,6 +14,7 @@ import { filesRouter } from "./routes/files.js";
 import { errorsRouter } from "./routes/errors.js";
 import { exportRouter } from "./routes/export.js";
 import { compareRouter } from "./routes/compare.js";
+import { attachTerminalWebSocket } from "./websocket/terminal-ws.js";
 import type { ApiError } from "@claude-replay/shared";
 
 const PORT = process.env["PORT"] !== undefined ? Number(process.env["PORT"]) : 3001;
@@ -70,10 +72,14 @@ try {
   process.exit(1);
 }
 
-// ─── Start server ─────────────────────────────────────────────────────────────
+// ─── Start server with WebSocket support ──────────────────────────────────────
 
-app.listen(PORT, () => {
+const httpServer = createServer(app);
+attachTerminalWebSocket(httpServer);
+
+httpServer.listen(PORT, () => {
   console.log(`Claude Replay server running on http://localhost:${PORT}`);
+  console.log(`WebSocket terminal available on ws://localhost:${PORT}/ws`);
 });
 
 export { app };

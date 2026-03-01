@@ -1,0 +1,15 @@
+# dev: terminal-pane (iter 1)
+## files
+- packages/server/src/services/terminal-manager.ts (existing, verified)
+- packages/server/src/services/__tests__/terminal-manager.test.ts (existing, 9 tests pass)
+- packages/server/src/websocket/terminal-ws.ts (existing, verified)
+- packages/server/src/websocket/__tests__/terminal-ws.test.ts (new, 9 tests)
+- packages/server/src/index.ts (existing, WebSocket on /ws wired)
+- packages/client/src/components/terminal/TerminalPane.tsx (fixed: removed process.cwd, added projectPath prop)
+- packages/client/src/components/terminal/HighlightPreview.tsx (existing, verified)
+- packages/client/src/components/terminal/__tests__/HighlightPreview.test.tsx (fixed: wrapped state updates in act())
+- packages/client/src/hooks/useTextSelection.ts (existing, 4 tests pass)
+- packages/client/src/hooks/useKeyboardShortcuts.ts (existing, Ctrl+Shift+A implemented)
+- packages/client/src/components/layout/PaneManager.tsx (updated: looks up project original_path, passes to TerminalPane)
+## notes: Completed partial implementation — fixed browser-incompatible process.cwd() in TerminalPane by adding a projectPath prop resolved from project API data; fixed act() warning in HighlightPreview tests; added WebSocket bridge tests (9 new tests). All acceptance criteria met.
+## status: done (15/15 tasks)

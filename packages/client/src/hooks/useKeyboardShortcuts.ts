@@ -1,5 +1,6 @@
 import { useEffect, useCallback } from "react";
 import { useLayoutStore } from "../stores/layout-store.js";
+import { useSelectionStore } from "../stores/selection-store.js";
 
 interface UseKeyboardShortcutsOptions {
   messageCount: number;
@@ -15,6 +16,9 @@ export function useKeyboardShortcuts({
   const focusedIndex = useLayoutStore((s) => s.focusedMessageIndex);
   const setFocusedIndex = useLayoutStore((s) => s.setFocusedMessageIndex);
 
+  const selectedText = useSelectionStore((s) => s.selectedText);
+  const setHighlightedContent = useSelectionStore((s) => s.setHighlightedContent);
+
   const moveFocus = useCallback(
     (delta: number) => {
       const next = Math.max(0, Math.min(messageCount - 1, focusedIndex + delta));
@@ -24,6 +28,24 @@ export function useKeyboardShortcuts({
     [focusedIndex, messageCount, setFocusedIndex, onScrollToIndex]
   );
 
+  const captureSelection = useCallback(() => {
+    if (!selectedText) return;
+    setHighlightedContent(selectedText);
+  }, [selectedText, setHighlightedContent]);
+
+  // Global shortcut: Ctrl+Shift+A — capture highlighted text to terminal
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.key === "A") {
+        e.preventDefault();
+        captureSelection();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [captureSelection]);
+
+  // Conversation-pane shortcuts (j/k navigation etc.)
   useEffect(() => {
     if (!isConversationFocused) return;
 
