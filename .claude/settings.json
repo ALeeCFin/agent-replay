@@ -1,0 +1,50 @@
+{
+  "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+  },
+  "permissions": {
+    "allow": [
+      "Read(*)",
+      "Write(comms/*)",
+      "Write(packages/*)",
+      "Write(docs/*)",
+      "Write(package.json)",
+      "Write(pnpm-workspace.yaml)",
+      "Write(tsconfig*.json)",
+      "Write(vite.config.*)",
+      "Write(.gitignore)",
+      "Edit(comms/*)",
+      "Edit(packages/*)",
+      "Edit(docs/*)",
+      "Edit(package.json)",
+      "Edit(pnpm-workspace.yaml)",
+      "Edit(tsconfig*.json)",
+      "Edit(CLAUDE.md)",
+      "Bash(pnpm *)",
+      "Bash(npx *)",
+      "Bash(node *)",
+      "Bash(git add*)",
+      "Bash(git commit*)",
+      "Bash(git status*)",
+      "Bash(git log*)",
+      "Bash(git diff*)",
+      "Bash(git branch*)",
+      "Bash(mkdir*)",
+      "Bash(ls*)",
+      "Bash(cat*)",
+      "Bash(rm comms/*)",
+      "Bash(curl*)",
+      "Bash(kill*)",
+      "Glob(*)",
+      "Grep(*)",
+      "Skill(*)"
+    ],
+    "deny": [
+      "Bash(git push*)",
+      "Bash(git reset --hard*)",
+      "Bash(git checkout main*)",
+      "Bash(rm -rf*)",
+      "Bash(sudo*)"
+    ]
+  }
+}
