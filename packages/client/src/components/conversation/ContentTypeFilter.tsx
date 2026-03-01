@@ -1,6 +1,12 @@
 import React from "react";
 import { useLayoutStore, ALL_TYPES, type ContentType } from "../../stores/layout-store.js";
 
+const ERRORS_CHIP_CONFIG = {
+  label: "Errors",
+  bg: "var(--color-error)",
+  color: "#fff",
+};
+
 const TYPE_CONFIG: Record<
   ContentType,
   { label: string; bg: string; color: string }
@@ -21,6 +27,8 @@ interface ContentTypeFilterProps {
 export function ContentTypeFilter({ extraActions }: ContentTypeFilterProps): React.ReactElement {
   const visibleContentTypes = useLayoutStore((s) => s.visibleContentTypes);
   const toggleContentType = useLayoutStore((s) => s.toggleContentType);
+  const errorsOnlyFilter = useLayoutStore((s) => s.errorsOnlyFilter);
+  const toggleErrorsOnlyFilter = useLayoutStore((s) => s.toggleErrorsOnlyFilter);
 
   return (
     <div
@@ -60,6 +68,29 @@ export function ContentTypeFilter({ extraActions }: ContentTypeFilterProps): Rea
           onToggle={() => toggleContentType(type)}
         />
       ))}
+      <button
+        onClick={toggleErrorsOnlyFilter}
+        aria-pressed={errorsOnlyFilter}
+        title="Show only messages with errors"
+        style={{
+          fontFamily: "var(--font-body)",
+          fontSize: "var(--text-xs)",
+          fontWeight: 500,
+          padding: "2px 8px",
+          borderRadius: "2px",
+          cursor: "pointer",
+          textTransform: "uppercase",
+          letterSpacing: "0.04em",
+          border: errorsOnlyFilter ? "none" : `1px solid ${ERRORS_CHIP_CONFIG.bg}`,
+          background: errorsOnlyFilter ? ERRORS_CHIP_CONFIG.bg : "transparent",
+          color: errorsOnlyFilter ? ERRORS_CHIP_CONFIG.color : ERRORS_CHIP_CONFIG.bg,
+          opacity: errorsOnlyFilter ? 1 : 0.4,
+          transition: "opacity var(--duration-fast) ease",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {ERRORS_CHIP_CONFIG.label}
+      </button>
       {extraActions && (
         <div style={{ marginLeft: "auto", display: "flex", gap: "6px" }}>
           {extraActions}

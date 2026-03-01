@@ -1,6 +1,7 @@
 import React, { useRef, useCallback } from "react";
 import { useTimeline } from "../../api/hooks.js";
-import type { TimelineMarker, BookmarkRecord } from "@claude-replay/shared";
+import { ErrorTimelineMarkers } from "../errors/ErrorTimeline.js";
+import type { TimelineMarker, BookmarkRecord, DetectedErrorRecord } from "@claude-replay/shared";
 
 const BOOKMARK_COLOR_MAP: Record<string, string> = {
   yellow: "var(--color-bookmark-yellow)",
@@ -13,12 +14,14 @@ interface MessageTimelineProps {
   sessionId: number;
   onJumpToMessage: (sequenceNum: number) => void;
   bookmarks?: BookmarkRecord[];
+  errors?: DetectedErrorRecord[];
 }
 
 export function MessageTimeline({
   sessionId,
   onJumpToMessage,
   bookmarks = [],
+  errors = [],
 }: MessageTimelineProps): React.ReactElement {
   const { data: markers } = useTimeline(sessionId);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -45,7 +48,6 @@ export function MessageTimeline({
     );
   }
 
-  // Build a map of messageId -> position for bookmarks
   const messageIdToPosition = new Map<number, number>();
   markers.forEach((m, i) => {
     messageIdToPosition.set(m.messageId, i / Math.max(1, markers.length - 1));
@@ -92,6 +94,11 @@ export function MessageTimeline({
             />
           );
         })}
+        <ErrorTimelineMarkers
+          errors={errors}
+          markers={markers}
+          onJumpToMessage={onJumpToMessage}
+        />
       </div>
     </div>
   );

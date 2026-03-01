@@ -2,6 +2,7 @@ import React, { useRef, useEffect, useMemo, useCallback, useState } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useSessionMessages, useBookmarks } from "../../api/hooks.js";
 import { useLayoutStore } from "../../stores/layout-store.js";
+import { useErrorDetection } from "../../hooks/useErrorDetection.js";
 import { MessageBubble } from "./MessageBubble.js";
 import { TimeGapDivider } from "./TimeGapDivider.js";
 import { ContentTypeFilter } from "./ContentTypeFilter.js";
@@ -9,6 +10,10 @@ import { MessageTimeline } from "./MessageTimeline.js";
 import { ConversationSearch } from "../search/ConversationSearch.js";
 import { BookmarksList } from "../bookmarks/BookmarksList.js";
 import { ShortcutsOverlay } from "../layout/ShortcutsOverlay.js";
+import { SessionStats } from "../stats/SessionStats.js";
+import { ErrorSummary } from "../errors/ErrorSummary.js";
+import { FileActivitySidebar } from "../files/FileActivitySidebar.js";
+import { ExportDialog } from "../export/ExportDialog.js";
 import { useConversationSearch } from "../../hooks/useConversationSearch.js";
 import { useKeyboardShortcuts } from "../../hooks/useKeyboardShortcuts.js";
 import type { MessageRecord, BookmarkRecord } from "@claude-replay/shared";
@@ -26,22 +31,33 @@ type RowItem =
 export function ConversationView({ sessionId }: ConversationViewProps): React.ReactElement {
   const parentRef = useRef<HTMLDivElement>(null);
   const [isConversationFocused, setIsConversationFocused] = useState(true);
+
   const visibleContentTypes = useLayoutStore((s) => s.visibleContentTypes);
   const shortcutsOverlayOpen = useLayoutStore((s) => s.shortcutsOverlayOpen);
   const setShortcutsOverlayOpen = useLayoutStore((s) => s.setShortcutsOverlayOpen);
   const bookmarksPanelOpen = useLayoutStore((s) => s.bookmarksPanelOpen);
   const setBookmarksPanelOpen = useLayoutStore((s) => s.setBookmarksPanelOpen);
+  const fileActivitySidebarOpen = useLayoutStore((s) => s.fileActivitySidebarOpen);
+  const exportDialogOpen = useLayoutStore((s) => s.exportDialogOpen);
+  const setExportDialogOpen = useLayoutStore((s) => s.setExportDialogOpen);
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } =
     useSessionMessages(sessionId);
   const { data: bookmarks = [], refetch: refetchBookmarks } = useBookmarks(sessionId);
+  const { errorList, errorMessageIds } = useErrorDetection(sessionId);
+  const errorsOnlyFilter = useLayoutStore((s) => s.errorsOnlyFilter);
 
   const allMessages = useMemo(() => {
     if (!data) return [];
     return data.pages.flatMap((p) => p.items);
   }, [data]);
 
-  const rows = useMemo(() => buildRows(allMessages), [allMessages]);
+  const filteredMessages = useMemo(() => {
+    if (!errorsOnlyFilter) return allMessages;
+    return allMessages.filter((m) => errorMessageIds.has(m.id));
+  }, [allMessages, errorsOnlyFilter, errorMessageIds]);
+
+  const rows = useMemo(() => buildRows(filteredMessages), [filteredMessages]);
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -53,7 +69,6 @@ export function ConversationView({ sessionId }: ConversationViewProps): React.Re
 
   const scrollToIndex = useCallback(
     (index: number) => {
-      // Find row index for message index
       let rowIdx = 0;
       let msgIdx = 0;
       for (let i = 0; i < rows.length; i++) {
@@ -66,6 +81,14 @@ export function ConversationView({ sessionId }: ConversationViewProps): React.Re
       virtualizer.scrollToIndex(rowIdx, { align: "center", behavior: "smooth" });
     },
     [virtualizer, rows]
+  );
+
+  const scrollToMessageId = useCallback(
+    (messageId: number) => {
+      const idx = allMessages.findIndex((m) => m.id === messageId);
+      if (idx >= 0) scrollToIndex(idx);
+    },
+    [allMessages, scrollToIndex]
   );
 
   const {
@@ -84,10 +107,8 @@ export function ConversationView({ sessionId }: ConversationViewProps): React.Re
     isSearchOpen,
   });
 
-  // Re-measure when filter or search changes
   useEffect(() => { virtualizer.measure(); }, [visibleContentTypes, virtualizer]);
 
-  // Infinite scroll
   useEffect(() => {
     const [lastItem] = [...virtualizer.getVirtualItems()].reverse();
     if (!lastItem) return;
@@ -104,14 +125,12 @@ export function ConversationView({ sessionId }: ConversationViewProps): React.Re
     [allMessages, scrollToIndex]
   );
 
-  // Build bookmark map: messageId -> BookmarkRecord
   const bookmarkMap = useMemo(() => {
     const map = new Map<number, BookmarkRecord>();
     for (const bm of bookmarks) map.set(bm.message_id, bm);
     return map;
   }, [bookmarks]);
 
-  // Find active match message ID for highlighting
   const activeMatchMessageId = matches[currentMatchIndex]?.messageId ?? null;
 
   if (isLoading) return <LoadingState />;
@@ -127,27 +146,23 @@ export function ConversationView({ sessionId }: ConversationViewProps): React.Re
         sessionId={sessionId}
         onJumpToMessage={handleTimelineJump}
         bookmarks={bookmarks}
+        errors={errorList}
       />
+      <SessionStats sessionId={sessionId} onJumpToMessage={scrollToMessageId} />
       <ContentTypeFilter
         extraActions={
-          <button
-            onClick={() => setBookmarksPanelOpen(!bookmarksPanelOpen)}
-            title="Bookmarks panel"
-            style={{
-              background: bookmarksPanelOpen ? "var(--accent-secondary)" : "transparent",
-              border: "1px solid var(--border-default)",
-              borderRadius: "2px",
-              color: bookmarksPanelOpen ? "var(--text-primary)" : "var(--text-muted)",
-              cursor: "pointer",
-              fontSize: "var(--text-xs)",
-              fontFamily: "var(--font-mono)",
-              padding: "2px 8px",
-            }}
-          >
-            ◆ Bookmarks
-          </button>
+          <ConversationToolbarActions
+            sessionId={sessionId}
+            bookmarksPanelOpen={bookmarksPanelOpen}
+            setBookmarksPanelOpen={setBookmarksPanelOpen}
+            setExportDialogOpen={setExportDialogOpen}
+          />
         }
       />
+      {errorList.length > 0 && (
+        <ErrorSummary errors={errorList} onJumpToMessage={scrollToMessageId} />
+      )}
+
       <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
         <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", position: "relative" }}>
           {isSearchOpen && (
@@ -197,6 +212,7 @@ export function ConversationView({ sessionId }: ConversationViewProps): React.Re
                             ? searchTerm
                             : undefined
                         }
+                        hasDetectedError={errorMessageIds.has(row.message.id)}
                       />
                     )}
                   </div>
@@ -228,12 +244,59 @@ export function ConversationView({ sessionId }: ConversationViewProps): React.Re
             />
           </div>
         )}
+
+        {fileActivitySidebarOpen && (
+          <FileActivitySidebar
+            sessionId={sessionId}
+            totalMessages={allMessages.length}
+            onJumpToMessage={scrollToMessageId}
+          />
+        )}
       </div>
 
       {shortcutsOverlayOpen && (
         <ShortcutsOverlay onClose={() => setShortcutsOverlayOpen(false)} />
       )}
+
+      {exportDialogOpen && (
+        <ExportDialog sessionId={sessionId} onClose={() => setExportDialogOpen(false)} />
+      )}
     </div>
+  );
+}
+
+interface ConversationToolbarActionsProps {
+  sessionId: number;
+  bookmarksPanelOpen: boolean;
+  setBookmarksPanelOpen: (open: boolean) => void;
+  setExportDialogOpen: (open: boolean) => void;
+}
+
+function ConversationToolbarActions({
+  bookmarksPanelOpen,
+  setBookmarksPanelOpen,
+  setExportDialogOpen,
+}: ConversationToolbarActionsProps): React.ReactElement {
+  const btnStyle = (active: boolean): React.CSSProperties => ({
+    background: active ? "var(--accent-secondary)" : "transparent",
+    border: "1px solid var(--border-default)",
+    borderRadius: "2px",
+    color: active ? "var(--text-primary)" : "var(--text-muted)",
+    cursor: "pointer",
+    fontSize: "var(--text-xs)",
+    fontFamily: "var(--font-mono)",
+    padding: "2px 8px",
+  });
+
+  return (
+    <>
+      <button onClick={() => setBookmarksPanelOpen(!bookmarksPanelOpen)} style={btnStyle(bookmarksPanelOpen)} title="Bookmarks panel">
+        Bookmarks
+      </button>
+      <button onClick={() => setExportDialogOpen(true)} style={btnStyle(false)} title="Export session">
+        Export
+      </button>
+    </>
   );
 }
 

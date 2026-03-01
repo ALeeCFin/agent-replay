@@ -146,3 +146,54 @@ export function useDeleteBookmark(sessionId: number | null) {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["bookmarks", sessionId] }),
   });
 }
+
+// ─── Stats & Cost ─────────────────────────────────────────────────────────────
+
+import type {
+  SessionStatsResponse,
+  PerMessageCostResponse,
+  ErrorListResponse,
+  FileActivityResponse,
+} from "@claude-replay/shared";
+
+export function useSessionStats(sessionId: number | null) {
+  return useQuery({
+    queryKey: ["stats", sessionId],
+    queryFn: () =>
+      fetchJson<SessionStatsResponse>(`${BASE}/sessions/${sessionId}/stats`),
+    enabled: sessionId !== null,
+  });
+}
+
+export function usePerMessageCost(sessionId: number | null) {
+  return useQuery({
+    queryKey: ["stats-per-message", sessionId],
+    queryFn: () =>
+      fetchJson<PerMessageCostResponse>(
+        `${BASE}/sessions/${sessionId}/stats/per-message`
+      ),
+    enabled: sessionId !== null,
+  });
+}
+
+// ─── Error Detection ──────────────────────────────────────────────────────────
+
+export function useSessionErrors(sessionId: number | null) {
+  return useQuery({
+    queryKey: ["errors", sessionId],
+    queryFn: () =>
+      fetchJson<ErrorListResponse>(`${BASE}/sessions/${sessionId}/errors`),
+    enabled: sessionId !== null,
+  });
+}
+
+// ─── File Activity ────────────────────────────────────────────────────────────
+
+export function useFileActivity(sessionId: number | null) {
+  return useQuery({
+    queryKey: ["files", sessionId],
+    queryFn: () =>
+      fetchJson<FileActivityResponse>(`${BASE}/sessions/${sessionId}/files`),
+    enabled: sessionId !== null,
+  });
+}

@@ -13,6 +13,7 @@ interface MessageBubbleProps {
   sessionId: number;
   onBookmarkChange: () => void;
   searchTerm?: string;
+  hasDetectedError?: boolean;
 }
 
 export const MessageBubble = React.memo(function MessageBubble({
@@ -23,12 +24,13 @@ export const MessageBubble = React.memo(function MessageBubble({
   sessionId,
   onBookmarkChange,
   searchTerm,
+  hasDetectedError = false,
 }: MessageBubbleProps): React.ReactElement {
   const focusedIndex = useLayoutStore((s) => s.focusedMessageIndex);
   const isFocused = focusedIndex === index;
   const isUser = message.type === "user";
   const borderColor = isUser ? "var(--color-user)" : "var(--color-assistant)";
-  const hasError = message.content_blocks.some((b) => b.is_error === 1);
+  const hasError = hasDetectedError || message.content_blocks.some((b) => b.is_error === 1);
 
   const computedBorderColor = isFocused
     ? "var(--accent-primary)"

@@ -3,6 +3,15 @@ import { useLayoutStore } from "../stores/layout-store.js";
 import { useSelectionStore } from "../stores/selection-store.js";
 import type { MessageRecord, BookmarkRecord } from "@claude-replay/shared";
 
+function buildMarkdownFromMessages(messages: MessageRecord[]): string {
+  return messages
+    .map((m) => {
+      const text = m.content_text ?? "";
+      return m.type === "user" ? `> ${text.replace(/\n/g, "\n> ")}` : text;
+    })
+    .join("\n\n---\n\n");
+}
+
 interface UseKeyboardShortcutsOptions {
   messageCount: number;
   messages: MessageRecord[];
@@ -36,6 +45,8 @@ export function useKeyboardShortcuts({
   const setSelectedSessionId = useLayoutStore((s) => s.setSelectedSessionId);
   const selectedText = useSelectionStore((s) => s.selectedText);
   const setHighlightedContent = useSelectionStore((s) => s.setHighlightedContent);
+  const toggleCostDashboard = useLayoutStore((s) => s.toggleCostDashboard);
+  const toggleFileActivitySidebar = useLayoutStore((s) => s.toggleFileActivitySidebar);
 
   const moveFocus = useCallback(
     (delta: number) => {
@@ -98,17 +109,40 @@ export function useKeyboardShortcuts({
     setHighlightedContent(selectedText);
   }, [selectedText, setHighlightedContent]);
 
-  // Global shortcut: Ctrl+Shift+A — capture highlighted text to terminal
+  const copyAsMarkdown = useCallback(() => {
+    const md = buildMarkdownFromMessages(messages);
+    if (md) {
+      void navigator.clipboard.writeText(md);
+    }
+  }, [messages]);
+
+  // Global shortcuts: Ctrl+Shift+A, Ctrl+D, Ctrl+E, Ctrl+Shift+C
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.shiftKey && e.key === "A") {
         e.preventDefault();
         captureSelection();
+        return;
+      }
+      if (e.ctrlKey && e.shiftKey && e.key === "C") {
+        e.preventDefault();
+        copyAsMarkdown();
+        return;
+      }
+      if (e.ctrlKey && !e.shiftKey && e.key === "d") {
+        e.preventDefault();
+        toggleCostDashboard();
+        return;
+      }
+      if (e.ctrlKey && !e.shiftKey && e.key === "e") {
+        e.preventDefault();
+        toggleFileActivitySidebar();
+        return;
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [captureSelection]);
+  }, [captureSelection, copyAsMarkdown, toggleCostDashboard, toggleFileActivitySidebar]);
 
   // Conversation-pane shortcuts
   useEffect(() => {

@@ -27,6 +27,10 @@ interface LayoutState {
   bookmarksPanelOpen: boolean;
   shortcutsOverlayOpen: boolean;
   expandAllToolBlocks: boolean;
+  costDashboardOpen: boolean;
+  fileActivitySidebarOpen: boolean;
+  exportDialogOpen: boolean;
+  errorsOnlyFilter: boolean;
 
   setSelectedSessionId: (id: number | null) => void;
   setSidebarOpen: (open: boolean) => void;
@@ -37,6 +41,10 @@ interface LayoutState {
   setShortcutsOverlayOpen: (open: boolean) => void;
   toggleExpandAllToolBlocks: () => void;
   setExpandAllToolBlocks: (val: boolean) => void;
+  toggleCostDashboard: () => void;
+  toggleFileActivitySidebar: () => void;
+  setExportDialogOpen: (open: boolean) => void;
+  toggleErrorsOnlyFilter: () => void;
 }
 
 export const useLayoutStore = create<LayoutState>((set) => ({
@@ -47,6 +55,10 @@ export const useLayoutStore = create<LayoutState>((set) => ({
   bookmarksPanelOpen: false,
   shortcutsOverlayOpen: false,
   expandAllToolBlocks: false,
+  costDashboardOpen: false,
+  fileActivitySidebarOpen: false,
+  exportDialogOpen: false,
+  errorsOnlyFilter: false,
 
   setSelectedSessionId: (id) => set({ selectedSessionId: id }),
 
@@ -75,6 +87,17 @@ export const useLayoutStore = create<LayoutState>((set) => ({
     set((state) => ({ expandAllToolBlocks: !state.expandAllToolBlocks })),
 
   setExpandAllToolBlocks: (val) => set({ expandAllToolBlocks: val }),
+
+  toggleCostDashboard: () =>
+    set((state) => ({ costDashboardOpen: !state.costDashboardOpen })),
+
+  toggleFileActivitySidebar: () =>
+    set((state) => ({ fileActivitySidebarOpen: !state.fileActivitySidebarOpen })),
+
+  setExportDialogOpen: (open) => set({ exportDialogOpen: open }),
+
+  toggleErrorsOnlyFilter: () =>
+    set((state) => ({ errorsOnlyFilter: !state.errorsOnlyFilter })),
 }));
 
 export { ALL_TYPES };
