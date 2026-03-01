@@ -1,5 +1,13 @@
 import { create } from "zustand";
 
+export type ExtraPaneKind = "terminal" | "conversation";
+
+export interface ExtraPaneConfig {
+  id: string;
+  kind: ExtraPaneKind;
+  sessionId?: number;
+}
+
 export type ContentType =
   | "thinking"
   | "tool_use"
@@ -31,6 +39,11 @@ interface LayoutState {
   fileActivitySidebarOpen: boolean;
   exportDialogOpen: boolean;
   errorsOnlyFilter: boolean;
+  // Compare mode
+  compareMode: boolean;
+  compareSessionIds: [number, number] | null;
+  // Extra panes
+  extraPanes: ExtraPaneConfig[];
 
   setSelectedSessionId: (id: number | null) => void;
   setSidebarOpen: (open: boolean) => void;
@@ -45,6 +58,10 @@ interface LayoutState {
   toggleFileActivitySidebar: () => void;
   setExportDialogOpen: (open: boolean) => void;
   toggleErrorsOnlyFilter: () => void;
+  enterCompareMode: (sessionA: number, sessionB: number) => void;
+  exitCompareMode: () => void;
+  addExtraPane: (pane: ExtraPaneConfig) => void;
+  removeExtraPane: (id: string) => void;
 }
 
 export const useLayoutStore = create<LayoutState>((set) => ({
@@ -59,6 +76,9 @@ export const useLayoutStore = create<LayoutState>((set) => ({
   fileActivitySidebarOpen: false,
   exportDialogOpen: false,
   errorsOnlyFilter: false,
+  compareMode: false,
+  compareSessionIds: null,
+  extraPanes: [],
 
   setSelectedSessionId: (id) => set({ selectedSessionId: id }),
 
@@ -98,6 +118,18 @@ export const useLayoutStore = create<LayoutState>((set) => ({
 
   toggleErrorsOnlyFilter: () =>
     set((state) => ({ errorsOnlyFilter: !state.errorsOnlyFilter })),
+
+  enterCompareMode: (sessionA, sessionB) =>
+    set({ compareMode: true, compareSessionIds: [sessionA, sessionB] }),
+
+  exitCompareMode: () =>
+    set({ compareMode: false, compareSessionIds: null }),
+
+  addExtraPane: (pane) =>
+    set((state) => ({ extraPanes: [...state.extraPanes, pane] })),
+
+  removeExtraPane: (id) =>
+    set((state) => ({ extraPanes: state.extraPanes.filter((p) => p.id !== id) })),
 }));
 
 export { ALL_TYPES };

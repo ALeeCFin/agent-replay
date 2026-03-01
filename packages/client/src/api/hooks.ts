@@ -197,3 +197,37 @@ export function useFileActivity(sessionId: number | null) {
     enabled: sessionId !== null,
   });
 }
+
+// ─── Compare ─────────────────────────────────────────────────────────────────
+
+import type { CompareResponse } from "@claude-replay/shared";
+
+export function useCompare(sessionAId: number | null, sessionBId: number | null) {
+  return useQuery({
+    queryKey: ["compare", sessionAId, sessionBId],
+    queryFn: () =>
+      fetchJson<CompareResponse>(
+        `${BASE}/compare?sessionA=${sessionAId}&sessionB=${sessionBId}`
+      ),
+    enabled: sessionAId !== null && sessionBId !== null,
+  });
+}
+
+// ─── On-demand import ─────────────────────────────────────────────────────────
+
+export function useOnDemandImport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (sessionUuid: string) => {
+      const res = await fetch(`${BASE}/import/session/${sessionUuid}`, {
+        method: "POST",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json() as Promise<{ success: boolean; sessionId: number }>;
+    },
+    onSuccess: (_data, _vars, _ctx) => {
+      void qc.invalidateQueries({ queryKey: ["sessions"] });
+      void qc.invalidateQueries({ queryKey: ["messages"] });
+    },
+  });
+}

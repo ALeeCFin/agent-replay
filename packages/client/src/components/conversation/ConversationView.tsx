@@ -16,6 +16,7 @@ import { FileActivitySidebar } from "../files/FileActivitySidebar.js";
 import { ExportDialog } from "../export/ExportDialog.js";
 import { useConversationSearch } from "../../hooks/useConversationSearch.js";
 import { useKeyboardShortcuts } from "../../hooks/useKeyboardShortcuts.js";
+import { MessageListSkeleton, ErrorBanner } from "../layout/SkeletonLoader.js";
 import type { MessageRecord, BookmarkRecord } from "@claude-replay/shared";
 
 const GAP_THRESHOLD_MS = 30_000;
@@ -41,7 +42,7 @@ export function ConversationView({ sessionId }: ConversationViewProps): React.Re
   const exportDialogOpen = useLayoutStore((s) => s.exportDialogOpen);
   const setExportDialogOpen = useLayoutStore((s) => s.setExportDialogOpen);
 
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } =
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading, isError, refetch } =
     useSessionMessages(sessionId);
   const { data: bookmarks = [], refetch: refetchBookmarks } = useBookmarks(sessionId);
   const { errorList, errorMessageIds } = useErrorDetection(sessionId);
@@ -133,7 +134,34 @@ export function ConversationView({ sessionId }: ConversationViewProps): React.Re
 
   const activeMatchMessageId = matches[currentMatchIndex]?.messageId ?? null;
 
-  if (isLoading) return <LoadingState />;
+  if (isLoading) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
+        <MessageListSkeleton count={6} />
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", padding: "16px" }}>
+        <ErrorBanner
+          message="Failed to load conversation messages."
+          onRetry={() => void refetch()}
+        />
+      </div>
+    );
+  }
+
+  if (!data || allMessages.length === 0) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
+        <span style={{ color: "var(--text-muted)", fontFamily: "var(--font-body)", fontSize: "var(--text-sm)" }}>
+          No messages found for this session.
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -317,17 +345,3 @@ function buildRows(messages: MessageRecord[]): RowItem[] {
   return rows;
 }
 
-function LoadingState(): React.ReactElement {
-  return (
-    <div style={{
-      flex: 1,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      color: "var(--text-muted)",
-      fontSize: "var(--text-sm)",
-    }}>
-      Loading conversation...
-    </div>
-  );
-}
