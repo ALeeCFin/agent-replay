@@ -7,10 +7,15 @@
  */
 import { Router, type IRouter } from "express";
 import type { Request, Response } from "express";
-import { getDb } from "../db/connection.js";
 import { scanProjects } from "../scanner/project-scanner.js";
 import { discoverSessions } from "../scanner/session-discovery.js";
 import { importSession, addProgressListener, queueImports } from "../importer/session-importer.js";
+import {
+  listAllProjects,
+  getPendingOrErroredSessionIds,
+  getSessionByUuid,
+  getSessionAfterImport,
+} from "../services/scan-queries.js";
 import type {
   ScanResponse,
   ImportRequest,
@@ -32,24 +37,12 @@ scanRouter.post("/scan", (_req: Request, res: Response): void => {
       totalSessions += sessions.length;
     }
 
-    const refreshedProjects = getDb()
-      .prepare<[], { id: number; encoded_path: string; original_path: string; display_name: string; session_count: number; last_modified: string; created_at: string }>(
-        "SELECT * FROM projects ORDER BY last_modified DESC"
-      )
-      .all();
+    const refreshedProjects = listAllProjects();
 
     const response: ScanResponse = {
       projects_found: projects.length,
       sessions_found: totalSessions,
-      projects: refreshedProjects.map((p) => ({
-        id: p.id,
-        encoded_path: p.encoded_path,
-        original_path: p.original_path,
-        display_name: p.display_name,
-        session_count: p.session_count,
-        last_modified: p.last_modified,
-        created_at: p.created_at,
-      })),
+      projects: refreshedProjects,
     };
 
     res.json(response);
@@ -62,19 +55,12 @@ scanRouter.post("/scan", (_req: Request, res: Response): void => {
 // ─── POST /api/import ─────────────────────────────────────────────────────────
 
 scanRouter.post("/import", (req: Request, res: Response): void => {
-  const db = getDb();
   const body = req.body as ImportRequest;
 
   let sessionIds: number[];
 
   if (body.all === true) {
-    // Queue all pending sessions
-    const rows = db
-      .prepare<[], { id: number }>(
-        "SELECT id FROM sessions WHERE import_status = 'pending' OR import_status = 'error'"
-      )
-      .all();
-    sessionIds = rows.map((r) => r.id);
+    sessionIds = getPendingOrErroredSessionIds();
   } else if (Array.isArray(body.sessionIds)) {
     sessionIds = body.sessionIds.map(Number).filter((id) => !isNaN(id));
   } else {
@@ -101,7 +87,6 @@ scanRouter.post("/import", (req: Request, res: Response): void => {
 // ─── POST /api/import/session/:uuid ──────────────────────────────────────────
 
 scanRouter.post("/import/session/:uuid", async (req: Request, res: Response): Promise<void> => {
-  const db = getDb();
   const uuid = req.params["uuid"];
 
   if (uuid === undefined || uuid.length === 0) {
@@ -109,11 +94,7 @@ scanRouter.post("/import/session/:uuid", async (req: Request, res: Response): Pr
     return;
   }
 
-  const sessionRow = db
-    .prepare<[string], { id: number }>(
-      "SELECT id FROM sessions WHERE session_uuid = ?"
-    )
-    .get(uuid);
+  const sessionRow = getSessionByUuid(uuid);
 
   if (sessionRow === undefined) {
     res.status(404).json({ error: "Not Found", message: "Session not found", statusCode: 404 });
@@ -122,12 +103,7 @@ scanRouter.post("/import/session/:uuid", async (req: Request, res: Response): Pr
 
   try {
     await importSession(sessionRow.id);
-    const updated = db
-      .prepare<[number], { id: number; import_status: string; message_count: number }>(
-        "SELECT id, import_status, message_count FROM sessions WHERE id = ?"
-      )
-      .get(sessionRow.id);
-
+    const updated = getSessionAfterImport(sessionRow.id);
     res.json({ success: true, sessionId: sessionRow.id, ...updated });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -144,7 +120,6 @@ scanRouter.get("/import/progress", (req: Request, res: Response): void => {
   res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders();
 
-  // Send an initial heartbeat so the client knows the connection is live
   res.write("data: {\"type\":\"connected\"}\n\n");
 
   const removeListener = addProgressListener((event: ImportProgressEvent) => {
@@ -152,7 +127,6 @@ scanRouter.get("/import/progress", (req: Request, res: Response): void => {
     res.write(`data: ${data}\n\n`);
   });
 
-  // Send periodic keepalive comments to prevent proxy timeouts
   const keepalive = setInterval(() => {
     res.write(": keepalive\n\n");
   }, 15000);

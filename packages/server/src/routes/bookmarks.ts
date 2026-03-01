@@ -6,45 +6,21 @@
  *   DELETE /api/bookmarks/:id          — delete bookmark
  */
 import { Router, type IRouter } from "express";
-import { getDb } from "../db/connection.js";
-import type {
-  BookmarkRecord,
-  BookmarkListResponse,
-  BookmarkResponse,
-  BookmarkCreateRequest,
-  BookmarkUpdateRequest,
-  BookmarkColor,
-} from "@claude-replay/shared";
+import {
+  listBookmarks,
+  createBookmark,
+  getBookmarkById,
+  updateBookmark,
+  deleteBookmark,
+} from "../services/bookmark-queries.js";
+import type { BookmarkCreateRequest, BookmarkUpdateRequest, BookmarkColor } from "@claude-replay/shared";
 
 export const bookmarksRouter: IRouter = Router();
 
 const VALID_COLORS = new Set<BookmarkColor>(["yellow", "red", "green", "blue"]);
 
-interface BookmarkRow {
-  id: number;
-  session_id: number;
-  message_id: number;
-  message_id_end: number | null;
-  note: string | null;
-  color: string;
-  created_at: string;
-}
-
-function rowToRecord(r: BookmarkRow): BookmarkRecord {
-  return {
-    id: r.id,
-    session_id: r.session_id,
-    message_id: r.message_id,
-    message_id_end: r.message_id_end,
-    note: r.note,
-    color: r.color as BookmarkColor,
-    created_at: r.created_at,
-  };
-}
-
 // GET /api/sessions/:id/bookmarks
 bookmarksRouter.get("/sessions/:id/bookmarks", (req, res) => {
-  const db = getDb();
   const sessionId = Number(req.params["id"]);
 
   if (isNaN(sessionId)) {
@@ -52,23 +28,11 @@ bookmarksRouter.get("/sessions/:id/bookmarks", (req, res) => {
     return;
   }
 
-  const rows = db
-    .prepare<[number], BookmarkRow>(
-      `SELECT b.*
-       FROM bookmarks b
-       JOIN messages m ON b.message_id = m.id
-       WHERE b.session_id = ?
-       ORDER BY m.sequence_num ASC`
-    )
-    .all(sessionId);
-
-  const response: BookmarkListResponse = rows.map(rowToRecord);
-  res.json(response);
+  res.json(listBookmarks(sessionId));
 });
 
 // POST /api/bookmarks
 bookmarksRouter.post("/bookmarks", (req, res) => {
-  const db = getDb();
   const body = req.body as BookmarkCreateRequest;
 
   if (!body.sessionId || !body.messageId) {
@@ -80,35 +44,24 @@ bookmarksRouter.post("/bookmarks", (req, res) => {
     ? (body.color as BookmarkColor)
     : "yellow";
 
-  const result = db
-    .prepare<[number, number, number | null, string | null, BookmarkColor], { lastInsertRowid: number }>(
-      `INSERT INTO bookmarks (session_id, message_id, message_id_end, note, color)
-       VALUES (?, ?, ?, ?, ?)`
-    )
-    .run(
-      body.sessionId,
-      body.messageId,
-      body.messageIdEnd ?? null,
-      body.note ?? null,
-      color
-    );
-
-  const created = db
-    .prepare<[number], BookmarkRow>("SELECT * FROM bookmarks WHERE id = ?")
-    .get(Number(result.lastInsertRowid));
+  const created = createBookmark(
+    body.sessionId,
+    body.messageId,
+    body.messageIdEnd ?? null,
+    body.note ?? null,
+    color
+  );
 
   if (created === undefined) {
     res.status(500).json({ error: "Internal Server Error", message: "Bookmark not found after insert", statusCode: 500 });
     return;
   }
 
-  const response: BookmarkResponse = rowToRecord(created);
-  res.status(201).json(response);
+  res.status(201).json(created);
 });
 
 // PATCH /api/bookmarks/:id
 bookmarksRouter.patch("/bookmarks/:id", (req, res) => {
-  const db = getDb();
   const bookmarkId = Number(req.params["id"]);
 
   if (isNaN(bookmarkId)) {
@@ -116,42 +69,29 @@ bookmarksRouter.patch("/bookmarks/:id", (req, res) => {
     return;
   }
 
-  const body = req.body as BookmarkUpdateRequest;
-
-  const existing = db
-    .prepare<[number], BookmarkRow>("SELECT * FROM bookmarks WHERE id = ?")
-    .get(bookmarkId);
-
+  const existing = getBookmarkById(bookmarkId);
   if (existing === undefined) {
     res.status(404).json({ error: "Not Found", message: "Bookmark not found", statusCode: 404 });
     return;
   }
 
+  const body = req.body as BookmarkUpdateRequest;
   const newNote = body.note !== undefined ? body.note : existing.note;
   const newColor = body.color !== undefined && VALID_COLORS.has(body.color)
     ? body.color
-    : existing.color as BookmarkColor;
+    : existing.color;
 
-  db.prepare<[string | null, BookmarkColor, number], void>(
-    "UPDATE bookmarks SET note = ?, color = ? WHERE id = ?"
-  ).run(newNote, newColor, bookmarkId);
-
-  const updated = db
-    .prepare<[number], BookmarkRow>("SELECT * FROM bookmarks WHERE id = ?")
-    .get(bookmarkId);
-
+  const updated = updateBookmark(bookmarkId, newNote, newColor);
   if (updated === undefined) {
     res.status(500).json({ error: "Internal Server Error", message: "Bookmark not found after update", statusCode: 500 });
     return;
   }
 
-  const response: BookmarkResponse = rowToRecord(updated);
-  res.json(response);
+  res.json(updated);
 });
 
 // DELETE /api/bookmarks/:id
 bookmarksRouter.delete("/bookmarks/:id", (req, res) => {
-  const db = getDb();
   const bookmarkId = Number(req.params["id"]);
 
   if (isNaN(bookmarkId)) {
@@ -159,16 +99,11 @@ bookmarksRouter.delete("/bookmarks/:id", (req, res) => {
     return;
   }
 
-  const existing = db
-    .prepare<[number], { id: number }>("SELECT id FROM bookmarks WHERE id = ?")
-    .get(bookmarkId);
-
-  if (existing === undefined) {
+  const deleted = deleteBookmark(bookmarkId);
+  if (!deleted) {
     res.status(404).json({ error: "Not Found", message: "Bookmark not found", statusCode: 404 });
     return;
   }
-
-  db.prepare<[number], void>("DELETE FROM bookmarks WHERE id = ?").run(bookmarkId);
 
   res.status(204).send();
 });
