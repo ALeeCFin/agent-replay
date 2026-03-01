@@ -4,9 +4,6 @@ dist/
 .env.local
 *.db
 *.sqlite
-comms/
-docs/
-packages/
 target/
 .DS_Store
 Thumbs.db
