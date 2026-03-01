@@ -6,9 +6,10 @@ import type { MessageRecord, ContentBlockRecord } from "@claude-replay/shared";
 
 interface UserMessageProps {
   message: MessageRecord;
+  searchTerm?: string;
 }
 
-export function UserMessage({ message }: UserMessageProps): React.ReactElement {
+export function UserMessage({ message, searchTerm: _searchTerm }: UserMessageProps): React.ReactElement {
   const { isVisible } = useContentFilters();
   const contentText = message.content_text ?? "";
 

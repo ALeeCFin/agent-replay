@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { Allotment } from "allotment";
 import "allotment/dist/style.css";
 import { ConversationView } from "../conversation/ConversationView.js";

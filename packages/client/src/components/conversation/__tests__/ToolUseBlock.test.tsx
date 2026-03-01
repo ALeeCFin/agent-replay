@@ -41,6 +41,37 @@ const makeResultBlock = (content: string, isError = false): ContentBlockRecord =
 });
 
 describe("ToolUseBlock", () => {
+  it("shows InlineDiffView (not raw JSON Input) when tool is Edit and expanded", () => {
+    setupStore();
+    const block = makeToolUseBlock("Edit", {
+      file_path: "/src/app.ts",
+      old_string: "const x = 1;",
+      new_string: "const x = 2;",
+    });
+    render(<ToolUseBlock block={block} />);
+
+    const toggle = screen.getByTestId("tool-use-toggle");
+    fireEvent.click(toggle);
+
+    // InlineDiffView is rendered (mocked), not raw Input label
+    expect(screen.getByTestId("diff-viewer")).toBeTruthy();
+    expect(screen.queryByText("Input")).toBeNull();
+  });
+
+  it("shows InlineDiffView for Write tool", () => {
+    setupStore();
+    const block = makeToolUseBlock("Write", {
+      file_path: "/src/new-file.ts",
+      content: "export const hello = 'world';",
+    });
+    render(<ToolUseBlock block={block} />);
+
+    const toggle = screen.getByTestId("tool-use-toggle");
+    fireEvent.click(toggle);
+
+    expect(screen.getByTestId("diff-viewer")).toBeTruthy();
+  });
+
   it("renders collapsed by default showing tool name", () => {
     setupStore();
     const block = makeToolUseBlock("Bash", { command: "ls -la" });

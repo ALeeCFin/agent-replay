@@ -1,4 +1,4 @@
-import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
   ProjectListResponse,
   SessionListResponse,
@@ -6,6 +6,10 @@ import type {
   MessageListResponse,
   TimelineResponse,
   SearchResponse,
+  BookmarkListResponse,
+  BookmarkRecord,
+  BookmarkCreateRequest,
+  BookmarkUpdateRequest,
 } from "@claude-replay/shared";
 
 const BASE = "/api";
@@ -80,5 +84,65 @@ export function useSearch(query: string) {
         `${BASE}/search?q=${encodeURIComponent(query)}`
       ),
     enabled: query.length > 1,
+  });
+}
+
+export function useBookmarks(sessionId: number | null) {
+  return useQuery({
+    queryKey: ["bookmarks", sessionId],
+    queryFn: () =>
+      fetchJson<BookmarkListResponse>(`${BASE}/sessions/${sessionId}/bookmarks`),
+    enabled: sessionId !== null,
+  });
+}
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+async function patchJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+async function deleteReq(url: string): Promise<void> {
+  const res = await fetch(url, { method: "DELETE" });
+  if (!res.ok && res.status !== 204) throw new Error(`HTTP ${res.status}`);
+}
+
+export function useCreateBookmark(sessionId: number | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: BookmarkCreateRequest) =>
+      postJson<BookmarkRecord>(`${BASE}/bookmarks`, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["bookmarks", sessionId] }),
+  });
+}
+
+export function useUpdateBookmark(sessionId: number | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: BookmarkUpdateRequest & { id: number }) =>
+      patchJson<BookmarkRecord>(`${BASE}/bookmarks/${id}`, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["bookmarks", sessionId] }),
+  });
+}
+
+export function useDeleteBookmark(sessionId: number | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => deleteReq(`${BASE}/bookmarks/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["bookmarks", sessionId] }),
   });
 }

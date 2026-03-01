@@ -25,6 +25,24 @@
   color: var(--text-primary);
 }
 
+/* Bookmark button hover reveal */
+.message:hover .bookmark-btn-wrapper {
+  opacity: 0.5 !important;
+}
+.message .bookmark-btn-wrapper:hover {
+  opacity: 1 !important;
+}
+
+/* Bookmark button base */
+.bookmark-btn {
+  opacity: 0;
+  transition: opacity var(--duration-fast) ease, color var(--duration-fast) ease;
+  color: var(--text-muted);
+}
+.bookmark-btn-active {
+  opacity: 1;
+}
+
 /* Custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

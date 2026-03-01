@@ -14,7 +14,11 @@ const TYPE_CONFIG: Record<
   tokens: { label: "Tokens", bg: "var(--text-muted)", color: "var(--bg-primary)" },
 };
 
-export function ContentTypeFilter(): React.ReactElement {
+interface ContentTypeFilterProps {
+  extraActions?: React.ReactNode;
+}
+
+export function ContentTypeFilter({ extraActions }: ContentTypeFilterProps): React.ReactElement {
   const visibleContentTypes = useLayoutStore((s) => s.visibleContentTypes);
   const toggleContentType = useLayoutStore((s) => s.toggleContentType);
 
@@ -56,6 +60,11 @@ export function ContentTypeFilter(): React.ReactElement {
           onToggle={() => toggleContentType(type)}
         />
       ))}
+      {extraActions && (
+        <div style={{ marginLeft: "auto", display: "flex", gap: "6px" }}>
+          {extraActions}
+        </div>
+      )}
     </div>
   );
 }

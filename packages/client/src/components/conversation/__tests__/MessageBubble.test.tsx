@@ -72,11 +72,17 @@ const makeAssistantMessage = (): MessageRecord => ({
   ],
 });
 
+const defaultBubbleProps = {
+  sessionId: 1,
+  onBookmarkChange: () => undefined,
+  bookmark: undefined,
+};
+
 describe("MessageBubble", () => {
   it("renders with data-message-id attribute", () => {
     setupStore();
     const message = makeUserMessage();
-    const { container } = render(<MessageBubble message={message} index={0} />);
+    const { container } = render(<MessageBubble message={message} index={0} {...defaultBubbleProps} />);
 
     const el = container.querySelector("[data-message-id='42']");
     expect(el).not.toBeNull();
@@ -85,7 +91,7 @@ describe("MessageBubble", () => {
   it("renders UserMessage for user type messages", () => {
     setupStore();
     const message = makeUserMessage();
-    render(<MessageBubble message={message} index={0} />);
+    render(<MessageBubble message={message} index={0} {...defaultBubbleProps} />);
 
     // User tag should be present
     expect(screen.getByText(/user/i)).toBeTruthy();
@@ -94,7 +100,7 @@ describe("MessageBubble", () => {
   it("renders AssistantMessage for assistant type messages", () => {
     setupStore();
     const message = makeAssistantMessage();
-    render(<MessageBubble message={message} index={0} />);
+    render(<MessageBubble message={message} index={0} {...defaultBubbleProps} />);
 
     // Text tag should be present (from text block)
     expect(screen.getByText(/text/i)).toBeTruthy();
@@ -105,7 +111,7 @@ describe("MessageBubble", () => {
     // Use index 99 so it's not the focused index (focusedMessageIndex defaults to 0)
     useLayoutStore.setState({ focusedMessageIndex: 0 });
     const message = makeUserMessage();
-    const { container } = render(<MessageBubble message={message} index={99} />);
+    const { container } = render(<MessageBubble message={message} index={99} {...defaultBubbleProps} />);
 
     const el = container.firstChild as HTMLElement;
     expect(el.style.borderLeft).toContain("var(--color-user)");
@@ -115,7 +121,7 @@ describe("MessageBubble", () => {
     setupStore();
     useLayoutStore.setState({ focusedMessageIndex: 0 });
     const message = makeAssistantMessage();
-    const { container } = render(<MessageBubble message={message} index={99} />);
+    const { container } = render(<MessageBubble message={message} index={99} {...defaultBubbleProps} />);
 
     const el = container.firstChild as HTMLElement;
     expect(el.style.borderLeft).toContain("var(--color-assistant)");
@@ -125,7 +131,7 @@ describe("MessageBubble", () => {
     setupStore();
     useLayoutStore.setState({ focusedMessageIndex: 5 });
     const message = makeUserMessage();
-    const { container } = render(<MessageBubble message={message} index={5} />);
+    const { container } = render(<MessageBubble message={message} index={5} {...defaultBubbleProps} />);
 
     const el = container.firstChild as HTMLElement;
     expect(el.style.borderLeft).toContain("var(--accent-primary)");

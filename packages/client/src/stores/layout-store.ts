@@ -24,11 +24,19 @@ interface LayoutState {
   sidebarOpen: boolean;
   visibleContentTypes: Set<ContentType>;
   focusedMessageIndex: number;
+  bookmarksPanelOpen: boolean;
+  shortcutsOverlayOpen: boolean;
+  expandAllToolBlocks: boolean;
+
   setSelectedSessionId: (id: number | null) => void;
   setSidebarOpen: (open: boolean) => void;
   toggleContentType: (type: ContentType) => void;
   setVisibleContentTypes: (types: Set<ContentType>) => void;
   setFocusedMessageIndex: (index: number) => void;
+  setBookmarksPanelOpen: (open: boolean) => void;
+  setShortcutsOverlayOpen: (open: boolean) => void;
+  toggleExpandAllToolBlocks: () => void;
+  setExpandAllToolBlocks: (val: boolean) => void;
 }
 
 export const useLayoutStore = create<LayoutState>((set) => ({
@@ -36,6 +44,9 @@ export const useLayoutStore = create<LayoutState>((set) => ({
   sidebarOpen: true,
   visibleContentTypes: new Set<ContentType>(ALL_TYPES),
   focusedMessageIndex: 0,
+  bookmarksPanelOpen: false,
+  shortcutsOverlayOpen: false,
+  expandAllToolBlocks: false,
 
   setSelectedSessionId: (id) => set({ selectedSessionId: id }),
 
@@ -55,6 +66,15 @@ export const useLayoutStore = create<LayoutState>((set) => ({
   setVisibleContentTypes: (types) => set({ visibleContentTypes: types }),
 
   setFocusedMessageIndex: (index) => set({ focusedMessageIndex: index }),
+
+  setBookmarksPanelOpen: (open) => set({ bookmarksPanelOpen: open }),
+
+  setShortcutsOverlayOpen: (open) => set({ shortcutsOverlayOpen: open }),
+
+  toggleExpandAllToolBlocks: () =>
+    set((state) => ({ expandAllToolBlocks: !state.expandAllToolBlocks })),
+
+  setExpandAllToolBlocks: (val) => set({ expandAllToolBlocks: val }),
 }));
 
 export { ALL_TYPES };

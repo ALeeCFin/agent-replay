@@ -8,9 +8,10 @@ import type { MessageRecord, ContentBlockRecord } from "@claude-replay/shared";
 
 interface AssistantMessageProps {
   message: MessageRecord;
+  searchTerm?: string;
 }
 
-export function AssistantMessage({ message }: AssistantMessageProps): React.ReactElement {
+export function AssistantMessage({ message, searchTerm: _searchTerm }: AssistantMessageProps): React.ReactElement {
   const { isVisible } = useContentFilters();
   const showTokens = isVisible("tokens");
 

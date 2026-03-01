@@ -25,5 +25,11 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     setupFiles: ["./src/test-setup.ts"],
+    alias: [
+      {
+        find: /react-diff-viewer-continued/,
+        replacement: new URL("./src/__mocks__/react-diff-viewer-continued.tsx", import.meta.url).pathname,
+      },
+    ],
   },
 });
