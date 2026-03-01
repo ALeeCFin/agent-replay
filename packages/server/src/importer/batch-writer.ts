@@ -49,7 +49,58 @@ export interface BatchState {
   processedCount: number;
 }
 
+// ─── Shared block insertion helpers ──────────────────────────────────────────
+
+function insertBlockAndActivity(
+  block: ContentBlock,
+  blockIdx: number,
+  messageId: number,
+  sessionId: number,
+  sequenceNum: number,
+  stmts: PreparedStatements
+): void {
+  stmts.insertBlock.run(buildBlockParams(messageId, blockIdx, block));
+
+  if (isToolUseBlock(block)) {
+    for (const act of extractFileActivity(block as ToolUseBlock)) {
+      const fparams: FileActivityInsertParams = [
+        sessionId, messageId, act.file_path, act.action, sequenceNum, act.tool_use_id,
+      ];
+      stmts.insertFileActivity.run(fparams);
+    }
+  }
+}
+
+function insertMessageRow(
+  params: MessageInsertParams,
+  contentText: string,
+  stmts: PreparedStatements
+): number {
+  const msgResult = stmts.insertMessage.run(params) as { lastInsertRowid: bigint | number };
+  const messageId = Number(msgResult.lastInsertRowid);
+  if (contentText.length > 0) {
+    stmts.insertFts.run([messageId, contentText]);
+  }
+  return messageId;
+}
+
 // ─── User message insertion ───────────────────────────────────────────────────
+
+function buildUserMessageParams(
+  rec: JsonlRecord,
+  sessionId: number,
+  state: BatchState,
+  contentText: string,
+  contentJson: string
+): MessageInsertParams {
+  if (!isUserRecord(rec)) throw new Error("Expected user record");
+  return [
+    sessionId, null, rec.uuid, rec.parentUuid ?? null, "user", "user",
+    state.sequenceNum, rec.timestamp, contentText, contentJson,
+    null, rec.isSidechain === true ? 1 : 0, rec.cwd ?? null, rec.gitBranch ?? null,
+    null, null, null, null,
+  ];
+}
 
 function insertToolResultErrors(
   blocks: ContentBlock[],
@@ -62,22 +113,16 @@ function insertToolResultErrors(
   if (!hasToolResults) return;
 
   const insertedBlocks = stmts.selectBlocksForMsg.all(messageId) as Array<{ id: number; tool_use_id: string | null }>;
-
   const toolUseIdToBlockId = new Map<string, number>();
   for (const ib of insertedBlocks) {
-    if (ib.tool_use_id !== null) {
-      toolUseIdToBlockId.set(ib.tool_use_id, ib.id);
-    }
+    if (ib.tool_use_id !== null) toolUseIdToBlockId.set(ib.tool_use_id, ib.id);
   }
 
   for (const block of blocks) {
-    if (isToolResultBlock(block)) {
-      const errors = detectErrors(block, 0);
-      for (const err of errors) {
-        const blockId = toolUseIdToBlockId.get(block.tool_use_id) ?? null;
-        const params: ErrorInsertParams = [sessionId, messageId, blockId, err.error_type, err.summary, sequenceNum];
-        stmts.insertError.run(params);
-      }
+    if (!isToolResultBlock(block)) continue;
+    for (const err of detectErrors(block, 0)) {
+      const blockId = toolUseIdToBlockId.get(block.tool_use_id) ?? null;
+      stmts.insertError.run([sessionId, messageId, blockId, err.error_type, err.summary, sequenceNum] as ErrorInsertParams);
     }
   }
 }
@@ -91,55 +136,21 @@ export function writeUserMessage(
   if (!isUserRecord(rec)) return;
 
   const content = rec.message.content;
-  const blocks: ContentBlock[] = typeof content === "string"
-    ? []
-    : Array.isArray(content) ? content : [];
-
+  const blocks: ContentBlock[] = typeof content === "string" ? [] : Array.isArray(content) ? content : [];
   const contentText = typeof content === "string" ? content : extractContentText(blocks);
   const contentJson = JSON.stringify(content);
 
   state.sequenceNum++;
-  const params: MessageInsertParams = [
-    sessionId,
-    null,
-    rec.uuid,
-    rec.parentUuid ?? null,
-    "user",
-    "user",
-    state.sequenceNum,
-    rec.timestamp,
-    contentText,
-    contentJson,
-    null,
-    rec.isSidechain === true ? 1 : 0,
-    rec.cwd ?? null,
-    rec.gitBranch ?? null,
-    null, null, null, null,
-  ];
-  const msgResult = stmts.insertMessage.run(params) as { lastInsertRowid: bigint | number };
-  const messageId = Number(msgResult.lastInsertRowid);
+  const params = buildUserMessageParams(rec, sessionId, state, contentText, contentJson);
+  const messageId = insertMessageRow(params, contentText, stmts);
 
   let blockIdx = 0;
   for (const block of blocks) {
-    stmts.insertBlock.run(buildBlockParams(messageId, blockIdx, block));
-
-    if (isToolUseBlock(block)) {
-      for (const act of extractFileActivity(block as ToolUseBlock)) {
-        const fparams: FileActivityInsertParams = [
-          sessionId, messageId, act.file_path, act.action, state.sequenceNum, act.tool_use_id
-        ];
-        stmts.insertFileActivity.run(fparams);
-      }
-    }
+    insertBlockAndActivity(block, blockIdx, messageId, sessionId, state.sequenceNum, stmts);
     blockIdx++;
   }
 
   insertToolResultErrors(blocks, messageId, sessionId, state.sequenceNum, stmts);
-
-  if (contentText.length > 0) {
-    stmts.insertFts.run([messageId, contentText]);
-  }
-
   state.processedCount++;
 }
 
@@ -164,10 +175,9 @@ function insertAssistantBlocksAndActivity(
       if (lastBlock !== undefined) {
         toolUseBlockIds.set((block as ToolUseBlock).id, lastBlock.id);
       }
-
       for (const act of extractFileActivity(block as ToolUseBlock)) {
         const fparams: FileActivityInsertParams = [
-          sessionId, messageId, act.file_path, act.action, sequenceNum, act.tool_use_id
+          sessionId, messageId, act.file_path, act.action, sequenceNum, act.tool_use_id,
         ];
         stmts.insertFileActivity.run(fparams);
       }
@@ -189,27 +199,38 @@ function insertAssistantErrors(
 ): void {
   for (const block of blocks) {
     if (!isToolResultBlock(block)) continue;
-
-    const errors = detectErrors(block, 0);
-    for (const err of errors) {
+    for (const err of detectErrors(block, 0)) {
       const blockId = toolUseBlockIds.get(block.tool_use_id) ?? null;
-      const params: ErrorInsertParams = [sessionId, messageId, blockId, err.error_type, err.summary, sequenceNum];
-      stmts.insertError.run(params);
+      stmts.insertError.run([sessionId, messageId, blockId, err.error_type, err.summary, sequenceNum] as ErrorInsertParams);
     }
   }
 
-  const retries = detectRetryPatterns(blocks);
-  for (const retry of retries) {
+  for (const retry of detectRetryPatterns(blocks)) {
     const params: ErrorInsertParams = [
-      sessionId,
-      messageId,
-      null,
-      "retry",
+      sessionId, messageId, null, "retry",
       `${retry.tool_name} called ${retry.count} times${retry.file_path !== null ? ` on ${retry.file_path}` : ""}`,
       sequenceNum,
     ];
     stmts.insertError.run(params);
   }
+}
+
+function buildAssistantMessageParams(
+  rec: AssistantRecord,
+  sessionId: number,
+  state: BatchState,
+  contentText: string,
+  contentJson: string
+): MessageInsertParams {
+  const usage = rec.message.usage;
+  return [
+    sessionId, rec.message.id, rec.uuid, rec.parentUuid ?? null,
+    "assistant", "assistant", state.sequenceNum, rec.timestamp,
+    contentText, contentJson, rec.message.model ?? null,
+    rec.isSidechain === true ? 1 : 0, rec.cwd ?? null, rec.gitBranch ?? null,
+    usage?.input_tokens ?? null, usage?.output_tokens ?? null,
+    usage?.cache_read_input_tokens ?? null, usage?.cache_creation_input_tokens ?? null,
+  ];
 }
 
 export function writeAssistantMessage(
@@ -221,43 +242,15 @@ export function writeAssistantMessage(
 ): void {
   const contentText = extractContentText(blocks);
   const contentJson = JSON.stringify(blocks);
-  const usage = rec.message.usage;
 
   state.sequenceNum++;
-  const params: MessageInsertParams = [
-    sessionId,
-    rec.message.id,
-    rec.uuid,
-    rec.parentUuid ?? null,
-    "assistant",
-    "assistant",
-    state.sequenceNum,
-    rec.timestamp,
-    contentText,
-    contentJson,
-    rec.message.model ?? null,
-    rec.isSidechain === true ? 1 : 0,
-    rec.cwd ?? null,
-    rec.gitBranch ?? null,
-    usage?.input_tokens ?? null,
-    usage?.output_tokens ?? null,
-    usage?.cache_read_input_tokens ?? null,
-    usage?.cache_creation_input_tokens ?? null,
-  ];
-  const msgResult = stmts.insertMessage.run(params) as { lastInsertRowid: bigint | number };
-  const messageId = Number(msgResult.lastInsertRowid);
+  const params = buildAssistantMessageParams(rec, sessionId, state, contentText, contentJson);
+  const messageId = insertMessageRow(params, contentText, stmts);
 
   const toolUseBlockIds = insertAssistantBlocksAndActivity(
     messageId, blocks, sessionId, state.sequenceNum, stmts
   );
 
-  insertAssistantErrors(
-    messageId, blocks, sessionId, state.sequenceNum, toolUseBlockIds, stmts
-  );
-
-  if (contentText.length > 0) {
-    stmts.insertFts.run([messageId, contentText]);
-  }
-
+  insertAssistantErrors(messageId, blocks, sessionId, state.sequenceNum, toolUseBlockIds, stmts);
   state.processedCount++;
 }

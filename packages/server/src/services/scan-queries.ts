@@ -1,9 +1,15 @@
 /**
  * Database query functions used by the scan/import routes.
  * All db.prepare() calls for scan/import belong here.
+ *
+ * getSessionByUuid and getPendingOrErroredSessionIds live in session-queries.ts
+ * and are re-exported from here for backward compatibility.
  */
 import { getDb } from "../db/connection.js";
 import type { ProjectRecord } from "@claude-replay/shared";
+
+// Re-export shared session queries to avoid duplication
+export { getSessionByUuid, getPendingOrErroredSessionIds } from "./session-queries.js";
 
 interface ProjectRow {
   id: number;
@@ -29,23 +35,6 @@ export function listAllProjects(): ProjectRecord[] {
     last_modified: p.last_modified,
     created_at: p.created_at,
   }));
-}
-
-export function getPendingOrErroredSessionIds(): number[] {
-  const db = getDb();
-  const rows = db
-    .prepare<[], { id: number }>(
-      "SELECT id FROM sessions WHERE import_status = 'pending' OR import_status = 'error'"
-    )
-    .all();
-  return rows.map((r) => r.id);
-}
-
-export function getSessionByUuid(uuid: string): { id: number } | undefined {
-  const db = getDb();
-  return db
-    .prepare<[string], { id: number }>("SELECT id FROM sessions WHERE session_uuid = ?")
-    .get(uuid);
 }
 
 export function getSessionAfterImport(sessionId: number): { id: number; import_status: string; message_count: number } | undefined {

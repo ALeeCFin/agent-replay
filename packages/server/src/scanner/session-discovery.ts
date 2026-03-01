@@ -48,7 +48,6 @@ function resolveJsonlPath(projectDir: string, sessionUuid: string): string | nul
     return directPath;
   }
 
-  // Scan the directory for a file matching the UUID pattern
   try {
     const files = readdirSync(projectDir);
     const match = files.find(
@@ -64,63 +63,54 @@ function resolveJsonlPath(projectDir: string, sessionUuid: string): string | nul
   return null;
 }
 
-/**
- * Discovers all sessions for a project by reading sessions-index.json.
- * Falls back to scanning .jsonl files directly if the index is absent.
- * Upserts discovered sessions into the DB and returns them.
- */
-export function discoverSessions(
-  projectId: number,
-  encodedPath: string
-): SessionRecord[] {
-  const db = getDb();
-  const projectDir = join(getClaudeProjectsDir(), encodedPath);
-
-  if (!existsSync(projectDir)) {
+/** Parses sessions-index.json and returns valid entries. Returns empty array on error or absence. */
+function parseIndexFile(indexPath: string, encodedPath: string): SessionIndexEntry[] {
+  if (!existsSync(indexPath)) {
     return [];
   }
 
-  const entries: SessionIndexEntry[] = [];
-  const indexPath = join(projectDir, "sessions-index.json");
+  try {
+    const raw = readFileSync(indexPath, "utf-8");
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
 
-  if (existsSync(indexPath)) {
-    try {
-      const raw = readFileSync(indexPath, "utf-8");
-      const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        for (const item of parsed) {
-          if (typeof item === "object" && item !== null && "sessionId" in item) {
-            entries.push(item as SessionIndexEntry);
-          }
-        }
+    const result: SessionIndexEntry[] = [];
+    for (const item of parsed) {
+      if (typeof item === "object" && item !== null && "sessionId" in item) {
+        result.push(item as SessionIndexEntry);
       }
-    } catch (err) {
-      console.warn(`[session-discovery] Failed to parse sessions-index.json for ${encodedPath}:`, err);
     }
+    return result;
+  } catch (err) {
+    console.warn(`[session-discovery] Failed to parse sessions-index.json for ${encodedPath}:`, err);
+    return [];
   }
+}
 
-  // If no index or empty, fall back to scanning .jsonl files
-  if (entries.length === 0) {
-    try {
-      const files = readdirSync(projectDir);
-      for (const file of files) {
-        if (!file.endsWith(".jsonl")) continue;
-        const uuid = file.replace(/\.jsonl$/, "");
-        entries.push({
-          sessionId: uuid,
-          created: undefined,
-          modified: undefined,
-        });
-      }
-    } catch {
-      // nothing to scan
-    }
+/** Scans a project directory for .jsonl files as a fallback when no index exists. */
+function scanFallbackEntries(projectDir: string): SessionIndexEntry[] {
+  try {
+    const files = readdirSync(projectDir);
+    return files
+      .filter((f) => f.endsWith(".jsonl"))
+      .map((file) => ({ sessionId: file.replace(/\.jsonl$/, "") }));
+  } catch {
+    return [];
   }
+}
 
-  const upsert = db.prepare<
-    [number, string, string | null, string | null, string | null, number, string | null, string, string, number | null],
-    void
-  >(`
+/** Returns the file size in bytes for a path, or null if unavailable. */
+function getFileSizeBytes(filePath: string): number | null {
+  try {
+    return statSync(filePath).size;
+  } catch {
+    return null;
+  }
+}
+
+/** Builds the prepared upsert statement for sessions. */
+function buildSessionUpsert(db: ReturnType<typeof getDb>): ReturnType<typeof db.prepare> {
+  return db.prepare(`
     INSERT INTO sessions
       (project_id, session_uuid, jsonl_path, summary, first_prompt,
        message_count, git_branch, created_at, modified_at, file_size_bytes)
@@ -134,53 +124,65 @@ export function discoverSessions(
       modified_at   = excluded.modified_at,
       file_size_bytes = excluded.file_size_bytes
   `);
+}
 
+/** Runs upsert for a single session entry. */
+function upsertSessionEntry(
+  upsert: ReturnType<ReturnType<typeof getDb>["prepare"]>,
+  projectId: number,
+  projectDir: string,
+  entry: SessionIndexEntry,
+  now: string
+): void {
+  const jsonlPath = resolveJsonlPath(projectDir, entry.sessionId);
+  const fileSizeBytes = jsonlPath !== null ? getFileSizeBytes(jsonlPath) : null;
+  const createdAt = entry.created ?? now;
+  const modifiedAt = entry.modified ?? now;
+
+  upsert.run(
+    projectId,
+    entry.sessionId,
+    jsonlPath,
+    entry.summary ?? null,
+    entry.firstPrompt ?? null,
+    entry.messageCount ?? 0,
+    entry.gitBranch ?? null,
+    createdAt,
+    modifiedAt,
+    fileSizeBytes
+  );
+}
+
+/** Runs all session upserts within a single transaction. */
+function upsertAllSessions(
+  db: ReturnType<typeof getDb>,
+  projectId: number,
+  projectDir: string,
+  entries: SessionIndexEntry[]
+): void {
+  const upsert = buildSessionUpsert(db);
   const now = new Date().toISOString();
 
   const runUpserts = db.transaction((sessionEntries: SessionIndexEntry[]) => {
     for (const entry of sessionEntries) {
-      const uuid = entry.sessionId;
-      const jsonlPath = resolveJsonlPath(projectDir, uuid);
-
-      let fileSizeBytes: number | null = null;
-      if (jsonlPath !== null) {
-        try {
-          const stat = statSync(jsonlPath);
-          fileSizeBytes = stat.size;
-        } catch {
-          fileSizeBytes = null;
-        }
-      }
-
-      const createdAt = entry.created ?? now;
-      const modifiedAt = entry.modified ?? now;
-      const messageCount = entry.messageCount ?? 0;
-
-      upsert.run(
-        projectId,
-        uuid,
-        jsonlPath,
-        entry.summary ?? null,
-        entry.firstPrompt ?? null,
-        messageCount,
-        entry.gitBranch ?? null,
-        createdAt,
-        modifiedAt,
-        fileSizeBytes
-      );
+      upsertSessionEntry(upsert, projectId, projectDir, entry, now);
     }
   });
 
   runUpserts(entries);
+}
 
-  // Update project session_count
+/** Updates the project's session_count to reflect the current sessions table. */
+function refreshProjectSessionCount(db: ReturnType<typeof getDb>, projectId: number): void {
   db.prepare<[number, number], void>(
     `UPDATE projects SET session_count = (
        SELECT COUNT(*) FROM sessions WHERE project_id = ?
      ) WHERE id = ?`
   ).run(projectId, projectId);
+}
 
-  // Return the refreshed session list for this project
+/** Fetches all sessions for a project and maps them to SessionRecord. */
+function fetchProjectSessions(db: ReturnType<typeof getDb>, projectId: number): SessionRecord[] {
   const rows = db
     .prepare<[number], UpsertSessionRow>(
       "SELECT * FROM sessions WHERE project_id = ? ORDER BY modified_at DESC"
@@ -203,4 +205,33 @@ export function discoverSessions(
     file_size_bytes: r.file_size_bytes,
     imported_at: r.imported_at,
   }));
+}
+
+/**
+ * Discovers all sessions for a project by reading sessions-index.json.
+ * Falls back to scanning .jsonl files directly if the index is absent.
+ * Upserts discovered sessions into the DB and returns them.
+ */
+export function discoverSessions(
+  projectId: number,
+  encodedPath: string
+): SessionRecord[] {
+  const db = getDb();
+  const projectDir = join(getClaudeProjectsDir(), encodedPath);
+
+  if (!existsSync(projectDir)) {
+    return [];
+  }
+
+  const indexPath = join(projectDir, "sessions-index.json");
+  let entries = parseIndexFile(indexPath, encodedPath);
+
+  if (entries.length === 0) {
+    entries = scanFallbackEntries(projectDir);
+  }
+
+  upsertAllSessions(db, projectId, projectDir, entries);
+  refreshProjectSessionCount(db, projectId);
+
+  return fetchProjectSessions(db, projectId);
 }

@@ -21,6 +21,16 @@ interface MessageStatsRow {
   cache_creation_tokens: number | null;
 }
 
+interface TokenAccumulator {
+  totalInput: number;
+  totalOutput: number;
+  totalCacheRead: number;
+  totalCacheCreation: number;
+  totalCost: number;
+}
+
+type ModelMap = Map<string, { messageCount: number; inputTokens: number; outputTokens: number; estimatedCost: number }>;
+
 function fetchAssistantStats(sessionId: number): MessageStatsRow[] {
   const db = getDb();
   return db
@@ -34,69 +44,84 @@ function fetchAssistantStats(sessionId: number): MessageStatsRow[] {
     .all(sessionId);
 }
 
-export function getSessionStats(sessionId: number): SessionStatsResponse {
-  const db = getDb();
-  const rows = fetchAssistantStats(sessionId);
+function accumTokensForRow(
+  row: MessageStatsRow,
+  acc: TokenAccumulator,
+  modelMap: ModelMap
+): void {
+  const input = row.input_tokens ?? 0;
+  const output = row.output_tokens ?? 0;
+  const cacheRead = row.cache_read_tokens ?? 0;
+  const cacheCreation = row.cache_creation_tokens ?? 0;
+  const model = row.model ?? "unknown";
 
-  let totalInput = 0;
-  let totalOutput = 0;
-  let totalCacheRead = 0;
-  let totalCacheCreation = 0;
-  let totalCost = 0;
+  acc.totalInput += input;
+  acc.totalOutput += output;
+  acc.totalCacheRead += cacheRead;
+  acc.totalCacheCreation += cacheCreation;
 
-  const modelMap = new Map<string, { messageCount: number; inputTokens: number; outputTokens: number; estimatedCost: number }>();
+  const cost = calculateCost(model, input, output, cacheRead, cacheCreation);
+  acc.totalCost += cost;
 
-  for (const row of rows) {
-    const input = row.input_tokens ?? 0;
-    const output = row.output_tokens ?? 0;
-    const cacheRead = row.cache_read_tokens ?? 0;
-    const cacheCreation = row.cache_creation_tokens ?? 0;
-    const model = row.model ?? "unknown";
-
-    totalInput += input;
-    totalOutput += output;
-    totalCacheRead += cacheRead;
-    totalCacheCreation += cacheCreation;
-
-    const cost = calculateCost(model, input, output, cacheRead, cacheCreation);
-    totalCost += cost;
-
-    const existing = modelMap.get(model);
-    if (existing !== undefined) {
-      existing.messageCount++;
-      existing.inputTokens += input;
-      existing.outputTokens += output;
-      existing.estimatedCost += cost;
-    } else {
-      modelMap.set(model, { messageCount: 1, inputTokens: input, outputTokens: output, estimatedCost: cost });
-    }
+  const existing = modelMap.get(model);
+  if (existing !== undefined) {
+    existing.messageCount++;
+    existing.inputTokens += input;
+    existing.outputTokens += output;
+    existing.estimatedCost += cost;
+  } else {
+    modelMap.set(model, { messageCount: 1, inputTokens: input, outputTokens: output, estimatedCost: cost });
   }
+}
 
-  const cacheDenominator = totalInput + totalCacheRead;
-  const cacheHitRate = cacheDenominator > 0 ? (totalCacheRead / cacheDenominator) * 100 : 0;
+function buildTokenAccumulator(): TokenAccumulator {
+  return { totalInput: 0, totalOutput: 0, totalCacheRead: 0, totalCacheCreation: 0, totalCost: 0 };
+}
 
-  const modelBreakdown: ModelBreakdown[] = Array.from(modelMap.entries()).map(([model, data]) => ({
+function accumAllRows(rows: MessageStatsRow[]): { acc: TokenAccumulator; modelMap: ModelMap } {
+  const acc = buildTokenAccumulator();
+  const modelMap: ModelMap = new Map();
+  for (const row of rows) {
+    accumTokensForRow(row, acc, modelMap);
+  }
+  return { acc, modelMap };
+}
+
+function buildModelBreakdown(modelMap: ModelMap): ModelBreakdown[] {
+  return Array.from(modelMap.entries()).map(([model, data]) => ({
     model,
     messageCount: data.messageCount,
     inputTokens: data.inputTokens,
     outputTokens: data.outputTokens,
     estimatedCost: data.estimatedCost,
   }));
+}
 
-  const messageCount = db
+function fetchSessionMessageCount(sessionId: number): number {
+  const db = getDb();
+  const row = db
     .prepare<[number], { count: number }>("SELECT COUNT(*) as count FROM messages WHERE session_id = ?")
     .get(sessionId);
+  return row?.count ?? 0;
+}
+
+export function getSessionStats(sessionId: number): SessionStatsResponse {
+  const rows = fetchAssistantStats(sessionId);
+  const { acc, modelMap } = accumAllRows(rows);
+
+  const cacheDenominator = acc.totalInput + acc.totalCacheRead;
+  const cacheHitRate = cacheDenominator > 0 ? (acc.totalCacheRead / cacheDenominator) * 100 : 0;
 
   return {
     sessionId,
-    totalInputTokens: totalInput,
-    totalOutputTokens: totalOutput,
-    totalCacheReadTokens: totalCacheRead,
-    totalCacheCreationTokens: totalCacheCreation,
-    estimatedCostUsd: totalCost,
+    totalInputTokens: acc.totalInput,
+    totalOutputTokens: acc.totalOutput,
+    totalCacheReadTokens: acc.totalCacheRead,
+    totalCacheCreationTokens: acc.totalCacheCreation,
+    estimatedCostUsd: acc.totalCost,
     cacheHitRate,
-    messageCount: messageCount?.count ?? 0,
-    modelBreakdown,
+    messageCount: fetchSessionMessageCount(sessionId),
+    modelBreakdown: buildModelBreakdown(modelMap),
   };
 }
 
