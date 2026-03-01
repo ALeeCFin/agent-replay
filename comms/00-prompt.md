@@ -1,2 +1,0 @@
-# prompt
-implement plan.md
